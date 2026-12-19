@@ -14,7 +14,7 @@ import java.util.zip.*;
  */
 public class BytecodeResource implements IResource {
     /** Map of resource path (with slashes) to raw bytes. */
-    public Map<String, byte[]> content;
+    public Map<String, byte[]> contents;
 
     /**
      * Reads all {@code .class} entries of a jar into memory.
@@ -23,7 +23,7 @@ public class BytecodeResource implements IResource {
      * @param filter optional class filter; {@code null} keeps everything
      */
     public BytecodeResource(byte[] file, ClassFilter filter) {
-        content = new HashMap<>();
+        contents = new HashMap<>();
         try (var zis = new ZipInputStream(new ByteArrayInputStream(file))) {
             ZipEntry entry;
             while ((entry = zis.getNextEntry()) != null) {
@@ -39,7 +39,7 @@ public class BytecodeResource implements IResource {
                             continue;
                         }
                     }
-                    content.put(name, Streams.readAllBytes(zis));
+                    contents.put(name, Streams.readAllBytes(zis));
                 }
                 zis.closeEntry();
             }
@@ -50,6 +50,6 @@ public class BytecodeResource implements IResource {
 
     @Override
     public byte[] read(String path) {
-        return content.get(path);
+        return contents.get(path);
     }
 }

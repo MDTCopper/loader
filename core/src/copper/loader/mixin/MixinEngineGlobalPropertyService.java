@@ -4,7 +4,7 @@ import java.util.*;
 import org.spongepowered.asm.service.*;
 
 /**
- * Global property service backed by {@link MixinEngine#property}, a simple string-keyed map.
+ * Global property service backed by {@link MixinEngine#properties}, a simple string-keyed map.
  */
 public class MixinEngineGlobalPropertyService implements IGlobalPropertyService {
     @Override
@@ -19,23 +19,23 @@ public class MixinEngineGlobalPropertyService implements IGlobalPropertyService 
     @SuppressWarnings("unchecked")
     @Override
     public <T> T getProperty(IPropertyKey key) {
-        return (T)MixinEngine.property.get(keyString(key));
+        return (T)MixinEngine.properties.get(keyString(key));
     }
 
     @Override
     public void setProperty(IPropertyKey key, Object value) {
-        MixinEngine.property.put(keyString(key), value);
+        MixinEngine.properties.put(keyString(key), value);
     }
 
     @SuppressWarnings("unchecked")
     @Override
     public <T> T getProperty(IPropertyKey key, T defaultValue) {
-        return (T)MixinEngine.property.getOrDefault(keyString(key), defaultValue);
+        return (T)MixinEngine.properties.getOrDefault(keyString(key), defaultValue);
     }
 
     @Override
     public String getPropertyString(IPropertyKey key, String defaultValue) {
-        Object o = MixinEngine.property.get(keyString(key));
+        Object o = MixinEngine.properties.get(keyString(key));
         return (o != null) ? o.toString() : defaultValue;
     }
 

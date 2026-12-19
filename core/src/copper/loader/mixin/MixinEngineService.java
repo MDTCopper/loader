@@ -76,7 +76,7 @@ public class MixinEngineService extends MixinServiceAbstract implements ITransfo
     }
 
     /**
-     * Serves resources. Mixin configs stored in {@link MixinEngine#config} are accessible
+     * Serves resources. Mixin configs stored in {@link MixinEngine#configs} are accessible
      * via {@code copper://<id>.json} URIs. All other resources are fetched from the classpath.
      */
     @Override
@@ -84,7 +84,7 @@ public class MixinEngineService extends MixinServiceAbstract implements ITransfo
         if (name.startsWith("copper://") && name.endsWith(".json")) {
             String id = name.substring(9, name.length() - 5);
             try {
-                return new ByteArrayInputStream(MixinEngine.config.get(id).getBytes(StandardCharsets.UTF_8));
+                return new ByteArrayInputStream(MixinEngine.configs.get(id).getBytes(StandardCharsets.UTF_8));
             } catch (IndexOutOfBoundsException e) {
                 Log.warn(MixinEngine.id, "failed to get config, id: " + id);
             } catch (Throwable ignored) {}
@@ -169,8 +169,10 @@ public class MixinEngineService extends MixinServiceAbstract implements ITransfo
     @Override
     public void offer(IMixinInternal internal) {
         super.offer(internal);
-        if (internal instanceof IMixinTransformerFactory)
-            MixinEngine.transformer = getInternal(IMixinTransformerFactory.class).createTransformer();
+        if (internal instanceof IMixinTransformerFactory factory) {
+            if (MixinEngine.transformer == null)
+                MixinEngine.transformer = factory.createTransformer();
+        }
     }
 
     @Override

@@ -65,12 +65,12 @@ public class MixinConfigReaderV1 implements IMixinConfigReader {
                     for (var v : value.asArray()) {
                         if (!mergedMixins.asArray().contains(v)) {
                             mergedMixins.add(v);
-                            info.mixinName.add(v.asString());
+                            info.mixinNames.add(v.asString());
                         }
                     }
                 } else if (!mergedMixins.asArray().contains(value)) {
                     mergedMixins.add(value);
-                    info.mixinName.add(value.asString());
+                    info.mixinNames.add(value.asString());
                 }
             }
         }

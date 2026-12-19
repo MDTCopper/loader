@@ -14,10 +14,10 @@ public class MixinInfo {
     /** The package that holds the mixin classes. */
     public String packageName;
     /** Names of the mixin classes listed in the config. */
-    public List<String> mixinName;
+    public List<String> mixinNames;
 
     public MixinInfo() {
         config = "{}";
-        mixinName = new ArrayList<>();
+        mixinNames = new ArrayList<>();
     }
 }

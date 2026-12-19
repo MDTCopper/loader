@@ -197,9 +197,9 @@ public class Mods {
         eachMod(m -> {
             if (!m.id.equals("copper:core"))
                 m.container.dependencies.add(coreInfo);
+            m.container.dependencies.add(gameInfo);
+            m.container.dependencies.add(loaderInfo);
         });
-        eachMod(m -> m.container.dependencies.add(gameInfo));
-        eachMod(m -> m.container.dependencies.add(loaderInfo));
         eachMod(Mod::resolve);
     }
 

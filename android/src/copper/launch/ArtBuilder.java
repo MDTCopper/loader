@@ -40,13 +40,13 @@ public class ArtBuilder {
     /** Map of mod id to resource; entries are filled lazily (see {@link #loadResource}). */
     private static Map<String, D8Resource> resourceMap = new LinkedHashMap<>();
     /** System libraries every dex compile needs (android.jar, desugar libs, ...). */
-    private static List<D8Resource> systemResource = new ArrayList<>();
+    private static List<D8Resource> systemResources = new ArrayList<>();
     /** In-memory base dex pools, only kept on the desktop to save heap. */
     private static Map<String, BaseDexPool> baseDexPoolMap = new HashMap<>();
     /** Map of mod id to its mixin dex metadata, built in {@link #buildMixinDex()}. */
     private static Map<String, MixinDexMeta> mixinDexMetaMap = new HashMap<>();
     /** Map of mod id to the class filter selecting its mixin-transformed classes. */
-    private static Map<String, ClassFilter> deltaSourceFilter = new HashMap<>();
+    private static Map<String, ClassFilter> deltaSourceFilterMap = new HashMap<>();
     /** Whether the loader environment has been booted for mixin application. */
     private static boolean loaderLaunched = false;
     /** The d8 desugared-lib config json, read from an internal jar. */
@@ -326,9 +326,9 @@ public class ArtBuilder {
             throw new RuntimeException(e);
         }
 
-        systemResource.add(new D8Resource(readInternalFile("android.jar")));
-        systemResource.add(new D8Resource(readInternalFile("desugar_jdk_libs.jar")));
-        systemResource.add(new D8Resource(desugarConfigJarBytes));
+        systemResources.add(new D8Resource(readInternalFile("android.jar")));
+        systemResources.add(new D8Resource(readInternalFile("desugar_jdk_libs.jar")));
+        systemResources.add(new D8Resource(desugarConfigJarBytes));
     }
 
     /**
@@ -365,10 +365,10 @@ public class ArtBuilder {
     /**
      * Applies the mixins targeting {@code id} and collects the transformed classes
      * (targets plus their transitive dependencies) into a delta source filter.
-     * Computed once per mod and cached in {@link #deltaSourceFilter}.
+     * Computed once per mod and cached in {@link #deltaSourceFilterMap}.
      */
     private static void applyMixin(String id) {
-        if (deltaSourceFilter.containsKey(id))
+        if (deltaSourceFilterMap.containsKey(id))
             return;
         if (id.equals("loader"))
             return;
@@ -376,7 +376,7 @@ public class ArtBuilder {
         MixinContainer container = id.equals("mindustry") ?
                 Loader.game.container : Loader.mods.getModById(id).container;
         if (container.mixins.isEmpty()) {
-            deltaSourceFilter.put(id, null);
+            deltaSourceFilterMap.put(id, null);
             return;
         }
 
@@ -392,7 +392,7 @@ public class ArtBuilder {
         // read the @Mixin targets out of every mixin class
         Set<String> target = new HashSet<>();
         for (var info : container.mixins) {
-            for (var name : info.mixinName) {
+            for (var name : info.mixinNames) {
                 byte[] code = info.container.getOwnBytecode(info.packageName + "." + name);
                 if (code == null)
                     continue;
@@ -445,7 +445,7 @@ public class ArtBuilder {
             toProcess = tmp;
             toProcess.clear();
         }
-        deltaSourceFilter.put(id, filter);
+        deltaSourceFilterMap.put(id, filter);
     }
 
     /**
@@ -488,7 +488,7 @@ public class ArtBuilder {
                 continue;
 
             applyMixin(id);
-            var filter = deltaSourceFilter.get(id);
+            var filter = deltaSourceFilterMap.get(id);
             if (filter == null) {
                 dexCode.put(id, null);
                 continue;
@@ -503,8 +503,8 @@ public class ArtBuilder {
 
         // no needed anymore
         resourceMap.clear();
-        if (systemResource != null)
-            systemResource.clear();
+        if (systemResources != null)
+            systemResources.clear();
 
         for (var entry : dexCode.entrySet()) {
             String id = entry.getKey();
@@ -634,12 +634,12 @@ public class ArtBuilder {
         compiler.setId(id);
         compiler.addClassPath(resource);
 
-        if (systemResource.isEmpty())
+        if (systemResources.isEmpty())
             loadSystemResource();
 
         if (desugarConfig != null)
             compiler.addDesugaredLibraryConfig(desugarConfig);
-        for (var res : systemResource)
+        for (var res : systemResources)
             compiler.addLibrary(res);
 
         MixinContainer container = id.equals("mindustry") ?

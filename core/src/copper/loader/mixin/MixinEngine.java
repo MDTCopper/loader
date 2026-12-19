@@ -20,8 +20,8 @@ public class MixinEngine implements IMixinEngine {
     static Func<String, Class<?>> classProvider;
     static boolean enableLog = false;
     static String id = "unknown";
-    static Map<String, String> config = new HashMap<>();
-    static Map<String, Object> property = new HashMap<>();
+    static Map<String, String> configs = new HashMap<>();
+    static Map<String, Object> properties = new HashMap<>();
     static IMixinTransformer transformer;
     static IConsumer<MixinEnvironment.Phase> phaseConsumer;
     static final Object transformerLock = new Object();
@@ -47,7 +47,7 @@ public class MixinEngine implements IMixinEngine {
 
     @Override
     public void addConfig(String config, String id) {
-        MixinEngine.config.put(id, config);
+        MixinEngine.configs.put(id, config);
         if (started)
             Mixins.addConfiguration("copper://" + id + ".json");
     }
@@ -57,7 +57,7 @@ public class MixinEngine implements IMixinEngine {
         MixinBootstrap.init();
         phaseConsumer.accept(MixinEnvironment.Phase.INIT);
         phaseConsumer.accept(MixinEnvironment.Phase.DEFAULT);
-        for (String id : MixinEngine.config.keySet())
+        for (String id : MixinEngine.configs.keySet())
             Mixins.addConfiguration("copper://" + id + ".json");
         started = true;
     }

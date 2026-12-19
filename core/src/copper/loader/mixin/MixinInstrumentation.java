@@ -37,7 +37,10 @@ public class MixinInstrumentation implements Instrumentation {
     @Override
     public boolean removeTransformer(ClassFileTransformer transformer) {
         ClassFileTransformer wrapper = transformerWrapperMap.get(transformer);
-        return wrapper != null && target.removeTransformer(wrapper);
+        boolean success = wrapper != null && target.removeTransformer(wrapper);
+        if (success)
+            transformerWrapperMap.remove(transformer);
+        return success;
     }
 
     @Override
