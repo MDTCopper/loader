@@ -1,15 +1,13 @@
 package copper.loader;
 
 import copper.loader.container.*;
-import copper.loader.mixin.*;
 import java.io.*;
 
 /**
  * Platform abstraction layer.
  *
  * <p>Each supported platform (JVM desktop, Android, etc.) implements this interface
- * to provide platform-specific behaviour such as library extraction, mixin engine access,
- * and container construction.</p>
+ * to provide platform-specific behaviour such as library extraction and container construction.</p>
  */
 public interface IPlatform {
     /**
@@ -25,11 +23,6 @@ public interface IPlatform {
      * Extracts the built-in core mod ({@code core-mod.jar}) to the Copper mods folder.
      */
     void extractCoreMod();
-
-    /**
-     * Returns the shared global mixin engine instance for this platform.
-     */
-    IMixinEngine getMixinEngine();
 
     /**
      * Creates a container for a mod.

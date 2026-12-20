@@ -2,6 +2,7 @@ package copper.launch;
 
 import copper.loader.*;
 import copper.loader.container.*;
+import copper.loader.mixin.*;
 import copper.loader.mod.*;
 import copper.loader.util.*;
 import java.io.*;
@@ -11,7 +12,7 @@ import java.io.*;
  *
  * <p>Parses command-line arguments, initializes the loader platform and mod
  * system, then hands control to the game. Supports debug/version flags and
- * per-mod mixin configuration options. Arguments after {@code --} are forwarded
+ * mixin configuration options. Arguments after {@code --} are forwarded
  * to the game.</p>
  */
 public class JvmLauncher {
@@ -31,7 +32,7 @@ public class JvmLauncher {
             parser.addFlag(null, "vanilla", "Load the vanilla game", () -> Loader.vars.vanillaMode = true);
             parser.addFlag(null, "init", "Create data folders then exit");
             parser.addOption(null, "mixin-log", "Enable mixin log for mod", "modId");
-            parser.addOption(null, "mixin-flag", "Add mixin flag for mod", "modId,flag1,flag2,...");
+            parser.addOption(null, "mixin-flag", "Add global mixin flag", "flag1,flag2,...");
             parser.addOption(null, "mod-debug-classpath", "Classpath of the mod to debug", "classpath");
             parser.addOption(null, "mod-debug-jar", "Jar path of the mod to debug", "path");
             parser.parse(args);
@@ -71,18 +72,14 @@ public class JvmLauncher {
     }
 
     private static void setupMixinOptions(ArgParser parser) {
-        for (String id : parser.getOptionValues("mixin-log")) {
-            MixinContainer c = findContainer(id);
-            if (c instanceof JvmMixinContainer container)
-                container.setMixinLogEnabled(true);
-        }
+        for (String id : parser.getOptionValues("mixin-log"))
+            findContainer(id).setMixinLogEnabled(true);
 
         for (String desc : parser.getOptionValues("mixin-flag")) {
-            String[] parts = desc.split(",");
-            MixinContainer c = findContainer(parts[0]);
-            if (c instanceof JvmMixinContainer container) {
-                for (int i = 1; i < parts.length; i++)
-                    container.addMixinFlag(parts[i].trim());
+            for (String raw : desc.split(",")) {
+                String flag = raw.trim();
+                if (!flag.isEmpty())
+                    MixinEngine.getInstance().setFlag(flag);
             }
         }
     }
@@ -112,11 +109,11 @@ public class JvmLauncher {
     }
 
     /**
-     * Finds a container by id. Returns the game container for {@code "mindustry"},
+     * Finds a container by id for CLI/debug options: returns the game container for {@code "mindustry"},
      * otherwise looks up a Copper mod by id.
      */
-    private static MixinContainer findContainer(String id) {
-        if (id.equals("mindustry"))
+    static MixinContainer findContainer(String id) {
+        if ("mindustry".equals(id))
             return Loader.game.container;
         Mod mod = Loader.mods.getModById(id);
         if (mod == null)

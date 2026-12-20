@@ -2,14 +2,13 @@ package copper.launch;
 
 import copper.loader.*;
 import copper.loader.container.*;
-import copper.loader.container.resource.*;
+import copper.loader.mixin.*;
 import copper.loader.mod.*;
 import copper.loader.util.*;
 import java.io.*;
 import java.lang.instrument.*;
 import java.security.*;
 import java.util.*;
-import java.util.zip.*;
 
 public class JvmAgent {
     private static Instrumentation instrumentation;
@@ -32,9 +31,7 @@ public class JvmAgent {
             return;
         }
         try {
-            IResource resource = classpath.isDirectory() ?
-                    new FolderResource(classpath) : new ZipResource(new ZipFile(classpath));
-            mod.container.resource.resources.add(0, resource);
+            mod.container.resource.resources.add(0, JvmPlatform.openResource(classpath));
         } catch (Throwable e) {
             throw new RuntimeException("failed to inject classpath into the mod to debug", e);
         }
@@ -44,9 +41,9 @@ public class JvmAgent {
     }
 
     /**
-     * Hands the instrumentation to the mixin agent of every container that can be redefined.
+     * Hands the instrumentation to the mixin agent for every container that can be redefined.
      *
-     * <p>Runs after {@code Loader.launch()}: containers build their mixin engine there, and
+     * <p>Runs after {@code Loader.launch()}: containers register with the mixin engine there, and
      * there is nothing to set up on a container before that.</p>
      */
     public static void launchDebug() {
@@ -57,23 +54,20 @@ public class JvmAgent {
 
         Set<String> processed = new HashSet<>();
         processed.add(mod.id);
-        ((JvmMixinContainer) mod.container).setupAgent(instrumentation, true, true);
+        MixinAgent.register(instrumentation, mod.container, true, true);
         for (var mixin : mod.mixins) {
             if (!processed.add(mixin.id))
                 continue;
-            var c = findContainer(mixin.id);
-            c.setupAgent(instrumentation, false, true);
+            MixinAgent.register(instrumentation, JvmLauncher.findContainer(mixin.id), false, true);
         }
 
-        if (!processed.contains("mindustry")) {
-            if (!Loader.game.container.mixins.isEmpty())
-                ((JvmMixinContainer) Loader.game.container).setupAgent(instrumentation, false, false);
-        }
+        if (!processed.contains("mindustry") && Loader.game.container.hasMixinEngine())
+            MixinAgent.register(instrumentation, Loader.game.container, false, false);
         Loader.mods.eachMod(m -> {
             if (processed.contains(m.id))
                 return;
-            if (!m.container.mixins.isEmpty())
-                ((JvmMixinContainer) m.container).setupAgent(instrumentation, false, false);
+            if (m.container.hasMixinEngine())
+                MixinAgent.register(instrumentation, m.container, false, false);
         });
 
         instrumentation.addTransformer(new RedefineFilter());
@@ -88,20 +82,11 @@ public class JvmAgent {
         return instrumentation != null && debugMod != null;
     }
 
-    private static JvmMixinContainer findContainer(String id) {
-        if (id.equals("mindustry"))
-            return (JvmMixinContainer) Loader.game.container;
-        Mod mod = Loader.mods.getModById(id);
-        if (mod == null)
-            throw new RuntimeException("mod not found: " + id);
-        return (JvmMixinContainer) mod.container;
-    }
-
     /**
      * Serves bytecode for a redefined class that no container wrapper covers: a class of a container
-     * without mixins of its own is re-read from the container, a loader class from disk, so a class
-     * recompiled while debugging replaces what the JVM holds. Containers with mixins keep the bytecode
-     * their wrapper produced.
+     * without mixin engine attachment is re-read from the container, a loader class from disk, so a class
+     * recompiled while debugging replaces what the JVM holds. Containers attached to the mixin engine
+     * keep the bytecode their wrapper produced.
      */
     private static class RedefineFilter implements ClassFileTransformer {
         @Override
@@ -116,7 +101,7 @@ public class JvmAgent {
             }
 
             if (container != null) {
-                return !container.mixins.isEmpty() ? classfileBuffer :
+                return container.hasMixinEngine() ? classfileBuffer :
                         container.getOwnBytecode(className.replace('/', '.'));
             }
 

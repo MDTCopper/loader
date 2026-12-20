@@ -59,6 +59,21 @@ public abstract class Container {
      * Finds bytecode accessible from this container along with its defining container,
      * without triggering nested mixin transformation.
      */
+    /**
+     * Resolves bytecode within this container scope, returning both the bytecode and its defining container,
+     * without triggering nested mixin transformations.
+     */
+    public OwnedBytecode resolveScopedBytecode(String name) {
+        if (name.startsWith("/"))
+            name = name.substring(1);
+        name = name.replace('/', '.');
+
+        byte[] own = getOwnBytecodeRaw(name);
+        if (own != null)
+            return new OwnedBytecode(this, own);
+        return getAccessibleBytecodeWithOwner(name);
+    }
+
     public OwnedBytecode getAccessibleBytecodeWithOwner(String name) {
         for (DependencyInfo info : dependencies) {
             byte[] code = info.extraImport.check(name)

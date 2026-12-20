@@ -4,6 +4,7 @@ import copper.loader.func.*;
 import java.lang.instrument.*;
 import java.security.*;
 import java.util.*;
+import java.util.concurrent.*;
 import java.util.jar.*;
 
 /**
@@ -19,7 +20,7 @@ public class MixinInstrumentation implements Instrumentation {
     public MixinInstrumentation(Instrumentation instrumentation, Func<ClassFileTransformer, ClassFileTransformer> wrapper) {
         target = instrumentation;
         this.wrapper = wrapper;
-        transformerWrapperMap = new HashMap<>();
+        transformerWrapperMap = new ConcurrentHashMap<>();
     }
 
     @Override

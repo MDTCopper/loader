@@ -6,6 +6,7 @@ import copper.loader.util.*;
 import org.spongepowered.asm.launch.*;
 import org.spongepowered.asm.mixin.*;
 import org.spongepowered.asm.mixin.transformer.*;
+import org.spongepowered.asm.service.*;
 import org.spongepowered.asm.util.*;
 import java.io.*;
 import java.util.*;
@@ -19,15 +20,14 @@ import java.util.concurrent.atomic.*;
  * coprocessors, and {@link ClassInfo} caches by container scope while sharing parsed
  * metadata for common dependencies.</p>
  */
-public class MixinEngine implements IMixinEngine {
+public class MixinEngine {
     static final Map<String, String> configs = new ConcurrentHashMap<>();
     static final Map<String, Object> properties = new ConcurrentHashMap<>();
     static IMixinTransformer transformer;
     static IConsumer<MixinEnvironment.Phase> phaseConsumer;
     static final Object transformerLock = new Object();
 
-    private static final ThreadLocal<Container> activeScope = new ThreadLocal<>();
-    private static final Set<MixinContainer> registeredContainers = ConcurrentHashMap.newKeySet();
+    private static final List<MixinContainer> registeredContainers = new CopyOnWriteArrayList<>();
     private static final Set<String> pendingFlags = ConcurrentHashMap.newKeySet();
     private static final AtomicInteger configCounter = new AtomicInteger();
 
@@ -41,24 +41,18 @@ public class MixinEngine implements IMixinEngine {
     }
 
     public static Container getActiveScope() {
-        return activeScope.get();
+        return MixinScope.get() instanceof Container c ? c : null;
     }
 
     public static Container pushActiveScope(Container scope) {
-        Container prev = activeScope.get();
-        activeScope.set(scope);
-        return prev;
+        return MixinScope.push(scope) instanceof Container prev ? prev : null;
     }
 
     public static void popActiveScope(Container previous) {
-        if (previous == null) {
-            activeScope.remove();
-        } else {
-            activeScope.set(previous);
-        }
+        MixinScope.pop(previous);
     }
 
-    static Set<MixinContainer> getRegisteredContainers() {
+    static List<MixinContainer> getRegisteredContainers() {
         return registeredContainers;
     }
 
@@ -79,25 +73,28 @@ public class MixinEngine implements IMixinEngine {
         }
     }
 
-    @Override
     public void registerContainer(MixinContainer container) {
         synchronized (transformerLock) {
             ensureBootstrapped();
-            registeredContainers.add(container);
-            for (String flag : container.getMixinFlags())
-                applyFlag(flag);
+            if (!registeredContainers.contains(container))
+                registeredContainers.add(container);
             Container prev = pushActiveScope(container);
             try {
                 for (MixinInfo info : container.mixins) {
                     if (info.container instanceof MixinContainer source) {
                         source.attachMixinEngine(this);
-                        registeredContainers.add(source);
+                        if (!registeredContainers.contains(source))
+                            registeredContainers.add(source);
                     }
                     String key = configCounter.incrementAndGet() + "-"
                             + container.id.replace(':', '-') + "-"
                             + info.container.id.replace(':', '-');
                     configs.put(key, info.config);
-                    Mixins.addConfiguration("copper://" + key + ".json", container);
+                    try {
+                        Mixins.addConfiguration("copper://" + key + ".json", container);
+                    } finally {
+                        configs.remove(key);
+                    }
                 }
             } finally {
                 popActiveScope(prev);
@@ -105,7 +102,6 @@ public class MixinEngine implements IMixinEngine {
         }
     }
 
-    @Override
     public byte[] transform(MixinContainer container, String name, byte[] code) {
         if (transformer == null) {
             Log.warn("mixin:" + container.id, "try to transform class when transformer is not available: " + name);
@@ -124,7 +120,6 @@ public class MixinEngine implements IMixinEngine {
         }
     }
 
-    @Override
     public void setFlag(String flag) {
         synchronized (transformerLock) {
             if (!started) {
