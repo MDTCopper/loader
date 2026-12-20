@@ -11,13 +11,13 @@ import java.util.concurrent.*;
  *
  * <p>In addition to the dependency traversal and resource access inherited from
  * {@link Container}, a {@code MixinContainer} holds {@link copper.loader.container.info.MixinInfo mixin configs}
- * targeting itself or other containers. During {@link #init()}, a dedicated
- * {@link IMixinEngine} is created to apply those configs. When {@link #getOwnBytecode(String)}
+ * targeting itself. During {@link #init()}, those configs are registered with the
+ * shared global {@link IMixinEngine} scoped to this container. When {@link #getOwnBytecode(String)}
  * is called, raw bytecode is transparently transformed through the mixin pipeline
  * and cached.</p>
  *
  * <p>{@link #getAccessibleClass(String)} and {@link #getAccessibleBytecode(String)}
- * extend the parent search order: mixin target containers are searched first,
+ * extend the parent search order: mixin source containers are searched first,
  * then falls back to dependency containers.</p>
  */
 public abstract class MixinContainer extends Container {
@@ -39,45 +39,24 @@ public abstract class MixinContainer extends Container {
     }
 
     /**
-     * Bootstraps the mixin engine if any mixin configs are registered, then delegates to the parent init.
+     * Registers this container's mixin configs with the shared global mixin engine, then delegates to the parent init.
      */
     @Override
     public void init() {
         if (!mixins.isEmpty()) {
-            mixinEngine = Loader.platform.createMixinEngine();
-            mixinEngine.setBytecodeProvider(name -> {
-                if (name.startsWith("/"))
-                    name = name.substring(1);
-                name = name.replace('/', '.');
-
-                // Get raw bytecode
-                byte[] code = super.getOwnBytecode(name);
-                if (code == null)
-                    code = getAccessibleBytecode(name);
-                return code;
-            });
-            mixinEngine.setClassProvider(name -> {
-                Class<?> clazz = loadOwnClass(name);
-                return clazz != null ? clazz : getAccessibleClass(name);
-            });
-            mixinEngine.setEngineId(id);
-            mixinEngine.setLogEnabled(mixinLogEnabled);
-            mixinEngine.bootstrap();
-            for (String flag : mixinFlags)
-                mixinEngine.setFlag(flag);
-            for (MixinInfo info : mixins)
-                mixinEngine.addConfig(info.config, info.container.id.replace(':', '-'));
+            mixinEngine = Loader.platform.getMixinEngine();
+            mixinEngine.registerContainer(this);
         }
         super.init();
     }
 
     /**
-     * Searches mixin target containers first, then falls back to dependency containers.
+     * Searches mixin source containers first, then falls back to dependency containers.
      */
     @Override
     public Class<?> getAccessibleClass(String name) {
         Class<?> c = null;
-        // Search mixin target containers first.
+        // Search mixin source containers first.
         for (MixinInfo info : mixins) {
             c = info.container.loadPublicOwnClass(name);
             if (c != null)
@@ -90,26 +69,44 @@ public abstract class MixinContainer extends Container {
     }
 
     /**
-     * Searches mixin target containers first, then falls back to dependency containers.
+     * Searches mixin source containers first, then falls back to dependency containers.
      */
     @Override
-    public byte[] getAccessibleBytecode(String name) {
-        byte[] code = null;
-        // Search mixin target containers first.
+    public OwnedBytecode getAccessibleBytecodeWithOwner(String name) {
         for (MixinInfo info : mixins) {
-            code = info.container.getPublicOwnBytecode(name);
+            byte[] code = info.container.getPublicOwnBytecodeRaw(name);
             if (code != null)
-                break;
+                return new OwnedBytecode(info.container, code);
         }
-        // Fall back to dependency containers.
-        if (code == null)
-            code = super.getAccessibleBytecode(name);
-        return code;
+        return super.getAccessibleBytecodeWithOwner(name);
+    }
+
+    /**
+     * Resolves bytecode within the given container scope, returning both the bytecode and its defining container,
+     * without triggering nested mixin transformations.
+     */
+    public static OwnedBytecode resolveScopedBytecode(String name, Container scope) {
+        if (scope == null)
+            return null;
+        if (name.startsWith("/"))
+            name = name.substring(1);
+        name = name.replace('/', '.');
+
+        byte[] own = scope.getOwnBytecodeRaw(name);
+        if (own != null)
+            return new OwnedBytecode(scope, own);
+        return scope.getAccessibleBytecodeWithOwner(name);
+    }
+
+    @Override
+    public byte[] getOwnBytecodeRaw(String name) {
+        byte[] code = transformedBytecodes.get(name);
+        return code != null ? code : super.getOwnBytecode(name);
     }
 
     /**
      * Returns mixin-transformed bytecode. Raw bytecode is fetched from the parent,
-     * transformed through the mixin pipeline, and cached for subsequent calls.
+     * transformed through the shared mixin pipeline for this container scope, and cached.
      */
     @Override
     public byte[] getOwnBytecode(String name) {
@@ -119,7 +116,7 @@ public abstract class MixinContainer extends Container {
             // if container is ready, try transform
             // or just return raw byte code
             if (mixinEngine != null) {
-                byte[] transformed = mixinEngine.transform(name, code);
+                byte[] transformed = mixinEngine.transform(this, name, code);
                 if (transformed != null) {
                     transformedBytecodes.put(name, transformed);
                     code = transformed;
@@ -129,14 +126,32 @@ public abstract class MixinContainer extends Container {
         return code;
     }
 
+    /**
+     * Attaches the shared global mixin engine to this container (e.g. when this container
+     * provides mixins targeting another container and needs coprocessor transforms such as
+     * static accessors or synthetic inner classes).
+     */
+    public void attachMixinEngine(IMixinEngine engine) {
+        if (this.mixinEngine == null)
+            this.mixinEngine = engine;
+    }
+
+    /** Returns whether mixin audit logging is enabled for this container. */
+    public boolean isMixinLogEnabled() {
+        return mixinLogEnabled;
+    }
+
     /** Enables or disables mixin audit logging for this container. */
     public void setMixinLogEnabled(boolean v) {
-        if (mixinEngine != null)
-            mixinEngine.setLogEnabled(v);
         mixinLogEnabled = v;
     }
 
-    /** Adds a mixin environment flag (e.g. {@code "EXPORT_FILTER"}). */
+    /** Returns the list of mixin environment flags configured on this container. */
+    public List<String> getMixinFlags() {
+        return mixinFlags;
+    }
+
+    /** Adds a global mixin environment flag (e.g. {@code "EXPORT_FILTER"}). */
     public void addMixinFlag(String v) {
         if (mixinEngine != null)
             mixinEngine.setFlag(v);

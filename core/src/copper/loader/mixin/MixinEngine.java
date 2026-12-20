@@ -1,6 +1,7 @@
 package copper.loader.mixin;
 
-import copper.loader.func.*;
+import copper.loader.container.*;
+import copper.loader.container.info.*;
 import copper.loader.util.*;
 import org.spongepowered.asm.launch.*;
 import org.spongepowered.asm.mixin.*;
@@ -8,26 +9,30 @@ import org.spongepowered.asm.mixin.transformer.*;
 import org.spongepowered.asm.util.*;
 import java.io.*;
 import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
 
 /**
- * Singleton mixin engine wrapping the SpongePowered Mixin framework.
+ * Global singleton mixin engine wrapping the SpongePowered Mixin framework.
  *
- * <p>This class holds shared state (bytecode provider, configs, transformer)
- * and serves as the single entry point for mixin operations across all containers.</p>
+ * <p>A single engine instance serves all {@link MixinContainer}s, isolating mixin configs,
+ * coprocessors, and {@link ClassInfo} caches by container scope while sharing parsed
+ * metadata for common dependencies.</p>
  */
 public class MixinEngine implements IMixinEngine {
-    static Func<String, byte[]> bytecodeProvider;
-    static Func<String, Class<?>> classProvider;
-    static boolean enableLog = false;
-    static String id = "unknown";
-    static Map<String, String> configs = new HashMap<>();
-    static Map<String, Object> properties = new HashMap<>();
+    static final Map<String, String> configs = new ConcurrentHashMap<>();
+    static final Map<String, Object> properties = new ConcurrentHashMap<>();
     static IMixinTransformer transformer;
     static IConsumer<MixinEnvironment.Phase> phaseConsumer;
     static final Object transformerLock = new Object();
 
+    private static final ThreadLocal<Container> activeScope = new ThreadLocal<>();
+    private static final Set<MixinContainer> registeredContainers = ConcurrentHashMap.newKeySet();
+    private static final Set<String> pendingFlags = ConcurrentHashMap.newKeySet();
+    private static final AtomicInteger configCounter = new AtomicInteger();
+
     private static final MixinEngine instance = new MixinEngine();
-    private static boolean started = false;
+    private static volatile boolean started = false;
 
     private MixinEngine() {}
 
@@ -35,60 +40,102 @@ public class MixinEngine implements IMixinEngine {
         return instance;
     }
 
-    @Override
-    public void setBytecodeProvider(Func<String, byte[]> bytecodeProvider) {
-        MixinEngine.bytecodeProvider = bytecodeProvider;
+    public static Container getActiveScope() {
+        return activeScope.get();
     }
 
-    @Override
-    public void setClassProvider(Func<String, Class<?>> classProvider) {
-        MixinEngine.classProvider = classProvider;
+    public static Container pushActiveScope(Container scope) {
+        Container prev = activeScope.get();
+        activeScope.set(scope);
+        return prev;
     }
 
-    @Override
-    public void addConfig(String config, String id) {
-        MixinEngine.configs.put(id, config);
+    public static void popActiveScope(Container previous) {
+        if (previous == null) {
+            activeScope.remove();
+        } else {
+            activeScope.set(previous);
+        }
+    }
+
+    static Set<MixinContainer> getRegisteredContainers() {
+        return registeredContainers;
+    }
+
+    private void ensureBootstrapped() {
         if (started)
-            Mixins.addConfiguration("copper://" + id + ".json");
+            return;
+        synchronized (transformerLock) {
+            if (started)
+                return;
+            Constants.DEBUG_OUTPUT_DIR = new File(Constants.DEBUG_OUTPUT_PATH);
+            MixinBootstrap.init();
+            phaseConsumer.accept(MixinEnvironment.Phase.INIT);
+            phaseConsumer.accept(MixinEnvironment.Phase.DEFAULT);
+            for (String flag : pendingFlags)
+                applyFlag(flag);
+            pendingFlags.clear();
+            started = true;
+        }
     }
 
     @Override
-    public void bootstrap() {
-        MixinBootstrap.init();
-        phaseConsumer.accept(MixinEnvironment.Phase.INIT);
-        phaseConsumer.accept(MixinEnvironment.Phase.DEFAULT);
-        for (String id : MixinEngine.configs.keySet())
-            Mixins.addConfiguration("copper://" + id + ".json");
-        started = true;
+    public void registerContainer(MixinContainer container) {
+        synchronized (transformerLock) {
+            ensureBootstrapped();
+            registeredContainers.add(container);
+            for (String flag : container.getMixinFlags())
+                applyFlag(flag);
+            Container prev = pushActiveScope(container);
+            try {
+                for (MixinInfo info : container.mixins) {
+                    if (info.container instanceof MixinContainer source) {
+                        source.attachMixinEngine(this);
+                        registeredContainers.add(source);
+                    }
+                    String key = configCounter.incrementAndGet() + "-"
+                            + container.id.replace(':', '-') + "-"
+                            + info.container.id.replace(':', '-');
+                    configs.put(key, info.config);
+                    Mixins.addConfiguration("copper://" + key + ".json", container);
+                }
+            } finally {
+                popActiveScope(prev);
+            }
+        }
     }
 
     @Override
-    public byte[] transform(String name, byte[] code) {
+    public byte[] transform(MixinContainer container, String name, byte[] code) {
         if (transformer == null) {
-            Log.warn("mixin:" + id, "try to transform class when transformer is not available: " + name);
+            Log.warn("mixin:" + container.id, "try to transform class when transformer is not available: " + name);
             return null;
         }
         synchronized (transformerLock) {
-            byte[] transformed = transformer.transformClassBytes(name, name, code);
-            if (transformed == code)
-                return null;
-            return transformed;
+            Container prev = pushActiveScope(container);
+            try {
+                byte[] transformed = transformer.transformClassBytes(name, name, code);
+                if (transformed == code)
+                    return null;
+                return transformed;
+            } finally {
+                popActiveScope(prev);
+            }
         }
-    }
-
-    @Override
-    public void setLogEnabled(boolean value) {
-        enableLog = value;
-    }
-
-    @Override
-    public void setEngineId(String id) {
-        MixinEngine.id = id;
-        Constants.DEBUG_OUTPUT_DIR = new File(new File(Constants.DEBUG_OUTPUT_PATH), id.replace(':', '-'));
     }
 
     @Override
     public void setFlag(String flag) {
+        synchronized (transformerLock) {
+            if (!started) {
+                pendingFlags.add(flag);
+            } else {
+                applyFlag(flag);
+            }
+        }
+    }
+
+    private static void applyFlag(String flag) {
         MixinEnvironment.Option option = MixinEnvironment.Option.valueOf(flag);
         MixinEnvironment.getCurrentEnvironment().setOption(option, true);
     }

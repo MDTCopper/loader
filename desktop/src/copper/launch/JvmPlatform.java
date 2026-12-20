@@ -13,7 +13,7 @@ import java.util.zip.*;
  * JVM desktop platform implementation.
  *
  * <p>Provides jar/zip-based containers, native library extraction,
- * and a classloader-isolated mixin engine.</p>
+ * and a shared global container-scoped mixin engine.</p>
  */
 public class JvmPlatform implements IPlatform {
     /** Path to the game jar files. */
@@ -44,21 +44,11 @@ public class JvmPlatform implements IPlatform {
     }
 
     /**
-     * Creates a mixin engine inside an isolated classloader.
-     *
-     * <p>The isolated classloader only exposes SpongePowered ASM classes and
-     * Copper's mixin internals, as defined by {@link MixinContainerClassFilter}.
-     * All other classes are delegated to the parent classloader.</p>
+     * Returns the shared global mixin engine instance.
      */
     @Override
-    public IMixinEngine createMixinEngine() {
-        ClassLoader cl = new JvmMixinClassLoader();
-        try {
-            Class<?> c = cl.loadClass("copper.loader.mixin.MixinEngine");
-            return (IMixinEngine) c.getDeclaredMethod("getInstance").invoke(null);
-        } catch (Throwable e) {
-            throw new RuntimeException("failed to create mixin engine", e);
-        }
+    public IMixinEngine getMixinEngine() {
+        return MixinEngine.getInstance();
     }
 
     @Override

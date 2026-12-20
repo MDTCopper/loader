@@ -12,6 +12,19 @@ import java.util.*;
  * {@link ClassFilter} controlling export visibility.</p>
  */
 public abstract class Container {
+    /**
+     * Pairs resolved class bytecode with the container that defines it.
+     */
+    public static final class OwnedBytecode {
+        public final Container owner;
+        public final byte[] bytecode;
+
+        public OwnedBytecode(Container owner, byte[] bytecode) {
+            this.owner = owner;
+            this.bytecode = bytecode;
+        }
+    }
+
     /** Container identifier (e.g. mod id). */
     public String id;
     /** Dependencies of this container. */
@@ -38,17 +51,23 @@ public abstract class Container {
      * @return the bytecode, or {@code null} if not found
      */
     public byte[] getAccessibleBytecode(String name) {
-        byte[] code = null;
-        // Search dependency containers for transformed bytecode.
+        OwnedBytecode res = getAccessibleBytecodeWithOwner(name);
+        return res != null ? res.bytecode : null;
+    }
+
+    /**
+     * Finds bytecode accessible from this container along with its defining container,
+     * without triggering nested mixin transformation.
+     */
+    public OwnedBytecode getAccessibleBytecodeWithOwner(String name) {
         for (DependencyInfo info : dependencies) {
-            if (info.extraImport.check(name))
-                code = info.container.getOwnBytecode(name);
-            else
-                code = info.container.getPublicOwnBytecode(name);
+            byte[] code = info.extraImport.check(name)
+                    ? info.container.getOwnBytecodeRaw(name)
+                    : info.container.getPublicOwnBytecodeRaw(name);
             if (code != null)
-                break;
+                return new OwnedBytecode(info.container, code);
         }
-        return code;
+        return null;
     }
 
     /**
@@ -62,11 +81,28 @@ public abstract class Container {
     }
 
     /**
+     * Reads already-transformed or raw bytecode from this container without triggering transformation.
+     */
+    public byte[] getOwnBytecodeRaw(String name) {
+        return getOwnBytecode(name);
+    }
+
+    /**
      * Reads bytecode from this container's own resources, but only if the class passes the export filter.
      */
     public byte[] getPublicOwnBytecode(String name) {
         if (export.check(name))
             return getOwnBytecode(name);
+        return null;
+    }
+
+    /**
+     * Reads already-transformed or raw bytecode without triggering transformation,
+     * if the class passes the export filter.
+     */
+    public byte[] getPublicOwnBytecodeRaw(String name) {
+        if (export.check(name))
+            return getOwnBytecodeRaw(name);
         return null;
     }
 

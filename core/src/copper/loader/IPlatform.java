@@ -8,7 +8,7 @@ import java.io.*;
  * Platform abstraction layer.
  *
  * <p>Each supported platform (JVM desktop, Android, etc.) implements this interface
- * to provide platform-specific behaviour such as library extraction, mixin engine creation,
+ * to provide platform-specific behaviour such as library extraction, mixin engine access,
  * and container construction.</p>
  */
 public interface IPlatform {
@@ -27,9 +27,9 @@ public interface IPlatform {
     void extractCoreMod();
 
     /**
-     * Creates a new mixin engine instance for this platform.
+     * Returns the shared global mixin engine instance for this platform.
      */
-    IMixinEngine createMixinEngine();
+    IMixinEngine getMixinEngine();
 
     /**
      * Creates a container for a mod.

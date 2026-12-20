@@ -1,5 +1,6 @@
 package copper.loader.mixin;
 
+import copper.loader.container.*;
 import copper.loader.util.*;
 import org.objectweb.asm.*;
 import org.objectweb.asm.tree.*;
@@ -19,9 +20,8 @@ import java.util.*;
  * SpongePowered Mixin framework.
  *
  * <p>Implements {@link IClassProvider}, {@link IClassBytecodeProvider}, and
- * {@link ITransformerProvider} to serve bytecode from {@link MixinEngine#bytecodeProvider}
- * and mixin configs from in-memory {@code copper://} URIs. Captures the
- * framework's {@link IMixinTransformer} during wiring for later use by containers.</p>
+ * {@link ITransformerProvider} to serve container-scoped bytecode and mixin configs
+ * from in-memory {@code copper://} URIs through a single global Mixin engine.</p>
  */
 @SuppressWarnings("deprecation")
 public class MixinEngineService extends MixinServiceAbstract implements ITransformerProvider, IClassProvider, IClassBytecodeProvider {
@@ -83,11 +83,11 @@ public class MixinEngineService extends MixinServiceAbstract implements ITransfo
     public InputStream getResourceAsStream(String name) {
         if (name.startsWith("copper://") && name.endsWith(".json")) {
             String id = name.substring(9, name.length() - 5);
-            try {
-                return new ByteArrayInputStream(MixinEngine.configs.get(id).getBytes(StandardCharsets.UTF_8));
-            } catch (IndexOutOfBoundsException e) {
-                Log.warn(MixinEngine.id, "failed to get config, id: " + id);
-            } catch (Throwable ignored) {}
+            String cfg = MixinEngine.configs.get(id);
+            if (cfg != null)
+                return new ByteArrayInputStream(cfg.getBytes(StandardCharsets.UTF_8));
+            Log.warn("mixin", "failed to get config, id: " + id);
+            return null;
         }
         return MixinEngine.class.getClassLoader().getResourceAsStream(name);
     }
@@ -103,14 +103,37 @@ public class MixinEngineService extends MixinServiceAbstract implements ITransfo
     }
 
     @Override
-    public ClassNode getClassNode(String name, boolean runTransformers, int readerFlags) throws ClassNotFoundException {
-        byte[] code = MixinEngine.bytecodeProvider.get(name);
-        if (code == null)
+    public Object getRootScope() {
+        return MixinEngine.getActiveScope();
+    }
+
+    @Override
+    public Object pushRootScope(Object scope) {
+        Container target = (scope instanceof Container) ? (Container) scope : null;
+        return MixinEngine.pushActiveScope(target);
+    }
+
+    @Override
+    public void popRootScope(Object previousScope) {
+        Container prev = (previousScope instanceof Container) ? (Container) previousScope : null;
+        MixinEngine.popActiveScope(prev);
+    }
+
+    @Override
+    public ScopedClassNode getScopedClassNode(String name, Object fromScope, boolean runTransformers, int readerFlags) throws ClassNotFoundException {
+        Container scope = (fromScope instanceof Container) ? (Container) fromScope : MixinEngine.getActiveScope();
+        Container.OwnedBytecode owned = MixinContainer.resolveScopedBytecode(name, scope);
+        if (owned == null || owned.bytecode == null)
             throw new ClassNotFoundException(name);
-        ClassReader reader = new ClassReader(code);
+        ClassReader reader = new ClassReader(owned.bytecode);
         ClassNode node = new ClassNode();
         reader.accept(node, readerFlags);
-        return node;
+        return new ScopedClassNode(node, owned.owner);
+    }
+
+    @Override
+    public ClassNode getClassNode(String name, boolean runTransformers, int readerFlags) throws ClassNotFoundException {
+        return getScopedClassNode(name, MixinEngine.getActiveScope(), runTransformers, readerFlags).node;
     }
 
     @Override
@@ -130,11 +153,21 @@ public class MixinEngineService extends MixinServiceAbstract implements ITransfo
         } catch (ClassNotFoundException e) {
             // a mixin's target class belongs to a container, not to the engine's own classpath;
             // the hot swap agent needs it to redefine the target when a mixin is reloaded
-            Class<?> clazz = MixinEngine.classProvider == null ? null :
-                    MixinEngine.classProvider.get(name);
-            if (clazz == null)
-                throw e;
-            return clazz;
+            Container active = MixinEngine.getActiveScope();
+            if (active != null) {
+                Class<?> clazz = active.loadOwnClass(name);
+                if (clazz == null)
+                    clazz = active.getAccessibleClass(name);
+                if (clazz != null)
+                    return clazz;
+            } else {
+                for (MixinContainer c : MixinEngine.getRegisteredContainers()) {
+                    Class<?> clazz = c.loadOwnClass(name);
+                    if (clazz != null)
+                        return clazz;
+                }
+            }
+            throw e;
         }
     }
 

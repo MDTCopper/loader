@@ -20,6 +20,6 @@ public class MixinEngineBootstrap implements IMixinServiceBootstrap {
 
     @Override
     public void bootstrap() {
-        Log.info("mixin:" + MixinEngine.id, "Copper mixin engine bootstrapping.");
+        Log.info("mixin", "Copper mixin engine bootstrapping.");
     }
 }

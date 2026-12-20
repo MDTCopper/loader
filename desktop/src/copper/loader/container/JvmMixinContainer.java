@@ -10,6 +10,7 @@ import java.net.*;
 import java.security.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
 
 /**
  * A JVM container backed by a custom {@link ContainerClassLoader} with optional
@@ -20,6 +21,21 @@ import java.util.concurrent.*;
  * are handled here; see individual methods for specifics.</p>
  */
 public class JvmMixinContainer extends MixinContainer {
+    private static final class AgentPolicy {
+        final JvmMixinContainer container;
+        final boolean allowRedefine;
+        final boolean allowRemixin;
+
+        AgentPolicy(JvmMixinContainer container, boolean allowRedefine, boolean allowRemixin) {
+            this.container = container;
+            this.allowRedefine = allowRedefine;
+            this.allowRemixin = allowRemixin;
+        }
+    }
+
+    private static final Map<ClassLoader, AgentPolicy> agentPolicies = new ConcurrentHashMap<>();
+    private static final AtomicBoolean agentInstalled = new AtomicBoolean(false);
+
     protected ContainerClassLoader loader;
 
     @Override
@@ -45,7 +61,7 @@ public class JvmMixinContainer extends MixinContainer {
     }
 
     /**
-     * Hooks the framework's hot swap agent into the JVM instrumentation for this container.
+     * Hooks this container's hot swap policy into the shared global mixin agent.
      *
      * @param allowRedefine whether the agent may transform a redefined class of this container;
      *                      {@code false} re-reads the class and applies this container's mixins instead
@@ -53,31 +69,39 @@ public class JvmMixinContainer extends MixinContainer {
      *                      cached transformed bytecode
      */
     public void setupAgent(Instrumentation instrumentation, boolean allowRedefine, boolean allowRemixin) {
-        if (mixinEngine == null)
+        if (mixinEngine == null || loader == null)
+            return;
+        agentPolicies.put(loader, new AgentPolicy(this, allowRedefine, allowRemixin));
+        if (!agentInstalled.compareAndSet(false, true))
             return;
         try {
-            // the agent class lives in the container's isolated classloader, so it is only reachable
-            // through the interface both classloaders share
-            IMixinAgent agent = (IMixinAgent) mixinEngine.getClass().getClassLoader()
-                    .loadClass("copper.loader.mixin.MixinAgent")
-                    .getDeclaredMethod("getInstance")
-                    .invoke(null);
-
+            IMixinAgent agent = MixinAgent.getInstance();
             agent.setup(instrumentation, target -> new ClassFileTransformer() {
                 @Override
-                public byte[] transform(ClassLoader loader, String className, Class<?> classBeingRedefined, ProtectionDomain protectionDomain, byte[] classfileBuffer) throws IllegalClassFormatException {
-                    if (loader == null)
+                public byte[] transform(ClassLoader cl, String className, Class<?> classBeingRedefined, ProtectionDomain protectionDomain, byte[] classfileBuffer) throws IllegalClassFormatException {
+                    if (cl == null)
                         return classfileBuffer;
-                    if (loader == JvmMixinContainer.this.loader) {
-                        return allowRedefine ? target.transform(loader, className, classBeingRedefined, protectionDomain, classfileBuffer) :
-                                JvmMixinContainer.this.getOwnBytecode(className.replace('/', '.'));
-                    } else if (loader == agent.getStubLoader()) {
-                        if (!allowRemixin)
+                    AgentPolicy policy = agentPolicies.get(cl);
+                    if (policy != null) {
+                        if (!policy.allowRedefine)
+                            return policy.container.getOwnBytecode(className.replace('/', '.'));
+                        Container prev = MixinEngine.pushActiveScope(policy.container);
+                        try {
+                            return target.transform(cl, className, classBeingRedefined, protectionDomain, classfileBuffer);
+                        } finally {
+                            MixinEngine.popActiveScope(prev);
+                        }
+                    } else if (cl == agent.getStubLoader()) {
+                        boolean anyRemixin = false;
+                        for (AgentPolicy p : agentPolicies.values()) {
+                            if (p.allowRemixin) {
+                                anyRemixin = true;
+                                p.container.transformedBytecodes.clear();
+                            }
+                        }
+                        if (!anyRemixin)
                             return agent.getStubClassBytecode(classBeingRedefined);
-                        // a mixin class is about to be reloaded: drop the cached transforms so
-                        // re-applying it to this container's targets picks up the new mixin
-                        transformedBytecodes.clear();
-                        return target.transform(loader, className, classBeingRedefined, protectionDomain, classfileBuffer);
+                        return target.transform(cl, className, classBeingRedefined, protectionDomain, classfileBuffer);
                     } else {
                         return classfileBuffer;
                     }
