@@ -2,6 +2,7 @@ package copper.loader.mod.meta;
 
 import copper.loader.mod.*;
 import copper.loader.util.*;
+import copper.loader.version.*;
 import java.util.*;
 
 /**
@@ -219,7 +220,7 @@ public class MetaReaderV1 implements IMetaReader {
         if (meta.containsKey("dependencies"))
             mod.dependencies.addAll(parseModDescriptors(meta.get("dependencies").asObject()));
         if (meta.containsKey("conflicts"))
-            mod.dependencies.addAll(parseModDescriptors(meta.get("conflicts").asObject()));
+            mod.conflicts.addAll(parseModDescriptors(meta.get("conflicts").asObject()));
 
         if (meta.containsKey("exports")) {
             // Export rules matched top to bottom; system auto-appends "include author.modname.*"
@@ -267,11 +268,7 @@ public class MetaReaderV1 implements IMetaReader {
             RelationDescriptor desc = new RelationDescriptor();
             desc.id = id;
             if (ver.isString()) {
-                try {
-                    desc.version = new SemanticVersionFilter(ver.asString());
-                } catch (Throwable e) {
-                    desc.version = new StringVersionFilter(ver.asString());
-                }
+                desc.version = VersionFilters.parse(ver.asString());
             } else if (ver.isArray()) {
                 var vers = ver.asArray();
                 ArrayList<String> arr = new ArrayList<>();

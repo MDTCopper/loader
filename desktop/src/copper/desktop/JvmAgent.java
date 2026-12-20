@@ -1,4 +1,4 @@
-package copper.launch;
+package copper.desktop;
 
 import copper.loader.*;
 import copper.loader.container.*;
@@ -91,6 +91,8 @@ public class JvmAgent {
     private static class RedefineFilter implements ClassFileTransformer {
         @Override
         public byte[] transform(ClassLoader loader, String className, Class<?> classBeingRedefined, ProtectionDomain protectionDomain, byte[] classfileBuffer) {
+            if (className == null)
+                return classfileBuffer;
             MixinContainer container = null;
             if (loader == Loader.game.container.getClassLoader()) {
                 container = Loader.game.container;

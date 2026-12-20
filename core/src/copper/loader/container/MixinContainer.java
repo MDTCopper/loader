@@ -4,6 +4,7 @@ import copper.loader.container.info.*;
 import copper.loader.mixin.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
 
 /**
  * A {@link Container} extended with mixin-based bytecode transformation.
@@ -15,7 +16,7 @@ import java.util.concurrent.*;
  * is called, raw bytecode is transparently transformed through the mixin pipeline
  * and cached.</p>
  *
- * <p>{@link #getAccessibleClass(String)} and {@link #getAccessibleBytecode(String)}
+ * <p>{@link #getAccessibleClass(String)} and {@link #getAccessibleBytecode(String, boolean)}
  * extend the parent search order: mixin source containers are searched first,
  * then falls back to dependency containers.</p>
  */
@@ -23,10 +24,12 @@ public abstract class MixinContainer extends Container {
     /** Mixin configurations targeting this container. */
     public List<MixinInfo> mixins;
 
-    protected MixinEngine mixinEngine;
+    protected volatile MixinEngine mixinEngine;
     protected boolean mixinLogEnabled;
     /** Must stay concurrent: the redefine path clears it while class loading reads it on other threads. */
     protected Map<String, byte[]> transformedBytecodes;
+    private Object cacheLock = new Object();
+    private AtomicLong cacheGeneration = new AtomicLong();
 
     public MixinContainer() {
         mixins = new ArrayList<>();
@@ -69,41 +72,56 @@ public abstract class MixinContainer extends Container {
      * Searches mixin source containers first, then falls back to dependency containers.
      */
     @Override
-    public OwnedBytecode getAccessibleBytecodeWithOwner(String name) {
+    public AccessibleBytecode getAccessibleBytecode(String name, boolean transform) {
         for (MixinInfo info : mixins) {
-            byte[] code = info.container.getPublicOwnBytecodeRaw(name);
+            byte[] code = info.container.getPublicOwnBytecode(name, transform);
             if (code != null)
-                return new OwnedBytecode(info.container, code);
+                return new AccessibleBytecode(info.container, code);
         }
-        return super.getAccessibleBytecodeWithOwner(name);
-    }
-
-    @Override
-    public byte[] getOwnBytecodeRaw(String name) {
-        byte[] code = transformedBytecodes.get(name);
-        return code != null ? code : super.getOwnBytecode(name);
+        return super.getAccessibleBytecode(name, transform);
     }
 
     /**
-     * Returns mixin-transformed bytecode. Raw bytecode is fetched from the parent,
-     * transformed through the shared mixin pipeline for this container scope, and cached.
+     * Returns own bytecode for {@code name}. Already-transformed bytecode is returned from
+     * cache when available; if {@code transform} is {@code true} and this container is attached
+     * to the mixin engine, raw bytecode is passed through the shared mixin pipeline and cached.
      */
     @Override
-    public byte[] getOwnBytecode(String name) {
+    public byte[] getOwnBytecode(String name, boolean transform) {
         byte[] code = transformedBytecodes.get(name);
-        if (code == null) {
-            code = super.getOwnBytecode(name);
-            // if container is ready, try transform
-            // or just return raw byte code
-            if (mixinEngine != null) {
-                byte[] transformed = mixinEngine.transform(this, name, code);
-                if (transformed != null) {
-                    transformedBytecodes.put(name, transformed);
-                    code = transformed;
-                }
-            }
+        if (code != null)
+            return code;
+        long gen = cacheGeneration.get();
+        code = super.getOwnBytecode(name, false);
+        if (!transform)
+            return code;
+        MixinEngine engine = mixinEngine;
+        if (engine != null) {
+            byte[] transformed = engine.transform(this, name, code, gen);
+            if (transformed != null)
+                return transformed;
         }
         return code;
+    }
+
+    /** Returns cached transformed bytecode if already transformed, or {@code null}. */
+    public byte[] getCachedTransformedBytecode(String name) {
+        return transformedBytecodes.get(name);
+    }
+
+    /** Returns the current cache generation, incremented whenever {@link #clearTransformedBytecodes()} runs. */
+    public long getCacheGeneration() {
+        return cacheGeneration.get();
+    }
+
+    /** Caches transformed bytecode if the cache generation has not advanced since transformation started. */
+    public byte[] cacheTransformedBytecode(String name, byte[] bytecode, long expectedGen) {
+        synchronized (cacheLock) {
+            if (cacheGeneration.get() != expectedGen)
+                return bytecode;
+            byte[] existing = transformedBytecodes.putIfAbsent(name, bytecode);
+            return existing != null ? existing : bytecode;
+        }
     }
 
     /**
@@ -123,7 +141,10 @@ public abstract class MixinContainer extends Container {
 
     /** Drops cached transformed bytecode so subsequent lookups re-run the mixin pipeline. */
     public void clearTransformedBytecodes() {
-        transformedBytecodes.clear();
+        synchronized (cacheLock) {
+            cacheGeneration.incrementAndGet();
+            transformedBytecodes.clear();
+        }
     }
 
     /** Returns whether mixin audit logging is enabled for this container. */

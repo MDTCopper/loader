@@ -6,6 +6,7 @@ import copper.loader.container.info.*;
 import copper.loader.mod.meta.*;
 import copper.loader.mod.mixin.*;
 import copper.loader.util.*;
+import copper.loader.version.*;
 import java.io.*;
 import java.lang.reflect.*;
 import java.nio.charset.*;
@@ -24,11 +25,6 @@ import java.util.*;
  * {@link #load()} instantiates the main class.</p>
  */
 public class Mod {
-    /** Registered meta readers, indexed by version number minus 1. */
-    private static final IMetaReader[] metaReaders = new IMetaReader[] {new MetaReaderV1()};
-    /** Registered mixin config readers, indexed by version number minus 1. */
-    private static final IMixinConfigReader[] mixinReaders = new IMixinConfigReader[] {new MixinConfigReaderV1()};
-
     /** Unique mod identifier ({@code author:name}). */
     public String id;
     /** Author name displayed in game */
@@ -48,7 +44,7 @@ public class Mod {
     /** Additional ModMeta fields (e.g. subtitle), stored as a plain JSON string. */
     public String extraMeta;
 
-    /** Declared dependency descriptors (includes conflicts). */
+    /** Declared dependency descriptors. */
     public List<RelationDescriptor> dependencies;
     /** Declared conflict descriptors. */
     public List<RelationDescriptor> conflicts;
@@ -106,10 +102,7 @@ public class Mod {
             String metaJson = new String(metaContent, StandardCharsets.UTF_8);
             Jval meta = Jval.read(metaJson);
 
-            int ver = meta.getInt("version", 0);
-            if (ver <= 0 || ver > metaReaders.length)
-                throw new RuntimeException("meta version is not supported: " + ver);
-            metaReaders[ver - 1].read(this, meta.get("meta"));
+            MetaReaders.read(this, meta);
         } catch (Throwable e) {
             throw new RuntimeException("failed to load mod meta: " + file.getName(), e);
         }
@@ -232,13 +225,10 @@ public class Mod {
                 throw new RuntimeException("failed to find mixin config in copper assets of mod " + id + " : " + mixin.configPath);
             try {
                 Jval config = Jval.read(new String(txtBytes, StandardCharsets.UTF_8));
-                int ver = config.getInt("version", 0);
-                if (ver <= 0 || ver > mixinReaders.length)
-                    throw new RuntimeException("mixin config version is not supported: " + ver);
-                MixinInfo info = mixinReaders[ver - 1].read(container, version, config.get("config"));
+                MixinInfo info = MixinConfigReaders.read(container, version, config);
                 target.mixins.add(info);
             } catch (Throwable e) {
-                throw new RuntimeException("failed to read mixin config in mod " + id + " : " + mixin.configPath);
+                throw new RuntimeException("failed to read mixin config in mod " + id + " : " + mixin.configPath, e);
             }
         }
     }

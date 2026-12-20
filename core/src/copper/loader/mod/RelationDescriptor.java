@@ -1,5 +1,7 @@
 package copper.loader.mod;
 
+import copper.loader.version.*;
+
 /**
  * A dependency or conflict descriptor: a mod id paired with a version filter.
  */

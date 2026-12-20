@@ -1,5 +1,6 @@
-package copper.loader.container;
+package copper.desktop.container;
 
+import copper.loader.container.*;
 import copper.loader.container.resource.*;
 
 /**

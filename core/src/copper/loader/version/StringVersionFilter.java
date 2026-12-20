@@ -1,4 +1,4 @@
-package copper.loader.mod;
+package copper.loader.version;
 
 import java.util.*;
 

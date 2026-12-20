@@ -2,7 +2,7 @@ package copper.loader.mod.mixin;
 
 import copper.loader.container.*;
 import copper.loader.container.info.*;
-import copper.loader.mod.*;
+import copper.loader.version.*;
 import copper.loader.util.*;
 
 /**

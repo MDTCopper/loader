@@ -1,4 +1,4 @@
-package copper.loader.mod;
+package copper.loader.version;
 
 /**
  * A version represented as an arbitrary string.

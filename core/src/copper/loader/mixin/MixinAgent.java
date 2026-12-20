@@ -7,17 +7,16 @@ import java.lang.instrument.*;
 import java.security.*;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.concurrent.atomic.*;
 
 /**
  * Bridge to the SpongePowered Mixin hot swap agent, managing per-container
  * redefine/remixin policies on the shared global engine.
  */
-public final class MixinAgent {
-    private static final class AgentPolicy {
-        final MixinContainer container;
-        final boolean allowRedefine;
-        final boolean allowRemixin;
+public class MixinAgent {
+    private static class AgentPolicy {
+        MixinContainer container;
+        boolean allowRedefine;
+        boolean allowRemixin;
 
         AgentPolicy(MixinContainer container, boolean allowRedefine, boolean allowRemixin) {
             this.container = container;
@@ -26,8 +25,7 @@ public final class MixinAgent {
         }
     }
 
-    private static final Map<ClassLoader, AgentPolicy> policies = new ConcurrentHashMap<>();
-    private static final AtomicBoolean installed = new AtomicBoolean(false);
+    private static Map<ClassLoader, AgentPolicy> policies = new ConcurrentHashMap<>();
     private static boolean setup = false;
 
     private MixinAgent() {}
@@ -47,13 +45,13 @@ public final class MixinAgent {
         if (!container.hasMixinEngine() || cl == null)
             return;
         policies.put(cl, new AgentPolicy(container, allowRedefine, allowRemixin));
-        if (!installed.compareAndSet(false, true))
-            return;
         try {
             setup(instrumentation, target -> new ClassFileTransformer() {
                 @Override
                 public byte[] transform(ClassLoader loader, String className, Class<?> classBeingRedefined, ProtectionDomain protectionDomain, byte[] classfileBuffer) throws IllegalClassFormatException {
-                    if (loader == null)
+                    if (loader == null || className == null)
+                        return classfileBuffer;
+                    if (org.spongepowered.tools.agent.MixinAgent.isReApplying())
                         return classfileBuffer;
                     AgentPolicy policy = policies.get(loader);
                     if (policy != null) {
@@ -66,29 +64,40 @@ public final class MixinAgent {
                             MixinEngine.popActiveScope(prev);
                         }
                     } else if (loader == getStubLoader()) {
-                        String dotName = className != null ? className.replace('/', '.') : null;
+                        String dotName = className.replace('/', '.');
                         List<AgentPolicy> matched = new ArrayList<>();
-                        if (dotName != null) {
-                            for (AgentPolicy p : policies.values()) {
-                                for (MixinInfo info : p.container.mixins) {
-                                    if (info.container.getOwnBytecodeRaw(dotName) != null) {
-                                        matched.add(p);
-                                        break;
-                                    }
+                        for (AgentPolicy p : policies.values()) {
+                            for (MixinInfo info : p.container.mixins) {
+                                if (info.container.getOwnBytecode(dotName, false) != null) {
+                                    matched.add(p);
+                                    break;
                                 }
                             }
                         }
-                        Collection<AgentPolicy> candidates = matched.isEmpty() ? policies.values() : matched;
-                        boolean anyRemixin = false;
-                        for (AgentPolicy p : candidates) {
-                            if (p.allowRemixin) {
-                                anyRemixin = true;
-                                p.container.clearTransformedBytecodes();
+                        if (matched.isEmpty())
+                            return getStubClassBytecode(classBeingRedefined);
+                        byte[] result = null;
+                        boolean failed = false;
+                        for (AgentPolicy p : matched) {
+                            if (!p.allowRemixin)
+                                continue;
+                            p.container.clearTransformedBytecodes();
+                            Container prev = MixinEngine.pushActiveScope(p.container);
+                            try {
+                                byte[] res = target.transform(loader, className, classBeingRedefined, protectionDomain, classfileBuffer);
+                                if (res == org.spongepowered.tools.agent.MixinAgent.ERROR_BYTECODE
+                                        || Arrays.equals(res, org.spongepowered.tools.agent.MixinAgent.ERROR_BYTECODE)) {
+                                    failed = true;
+                                } else if (res != null) {
+                                    result = res;
+                                }
+                            } finally {
+                                MixinEngine.popActiveScope(prev);
                             }
                         }
-                        if (!anyRemixin)
-                            return getStubClassBytecode(classBeingRedefined);
-                        return target.transform(loader, className, classBeingRedefined, protectionDomain, classfileBuffer);
+                        if (failed)
+                            return org.spongepowered.tools.agent.MixinAgent.ERROR_BYTECODE;
+                        return result != null ? result : getStubClassBytecode(classBeingRedefined);
                     } else {
                         return classfileBuffer;
                     }

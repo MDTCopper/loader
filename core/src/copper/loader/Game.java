@@ -2,7 +2,7 @@ package copper.loader;
 
 import copper.loader.container.*;
 import copper.loader.container.info.*;
-import copper.loader.mod.*;
+import copper.loader.version.*;
 import java.io.*;
 import java.nio.charset.*;
 import java.util.*;
@@ -52,7 +52,7 @@ public class Game {
             for (Variant v : Variant.values()) {
                 if (v.mainClass.isEmpty())
                     continue;
-                if (container.getOwnBytecode(v.mainClass) == null)
+                if (container.getOwnBytecode(v.mainClass, false) == null)
                     continue;
                 variant = v;
                 break;

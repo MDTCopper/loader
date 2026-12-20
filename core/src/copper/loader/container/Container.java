@@ -13,14 +13,14 @@ import java.util.*;
  */
 public abstract class Container {
     /**
-     * Pairs resolved class bytecode with the container that defines it.
+     * Pairs resolved class bytecode with the container that owns it.
      */
-    public static final class OwnedBytecode {
-        public final Container owner;
-        public final byte[] bytecode;
+    public static class AccessibleBytecode {
+        public Container container;
+        public byte[] bytecode;
 
-        public OwnedBytecode(Container owner, byte[] bytecode) {
-            this.owner = owner;
+        public AccessibleBytecode(Container container, byte[] bytecode) {
+            this.container = container;
             this.bytecode = bytecode;
         }
     }
@@ -48,76 +48,68 @@ public abstract class Container {
      * Finds bytecode accessible from this container by searching dependency containers.
      *
      * @param name fully qualified class name (dots or slashes)
-     * @return the bytecode, or {@code null} if not found
+     * @return the resolved bytecode paired with its defining container, or {@code null} if not found
      */
-    public byte[] getAccessibleBytecode(String name) {
-        OwnedBytecode res = getAccessibleBytecodeWithOwner(name);
-        return res != null ? res.bytecode : null;
+    public AccessibleBytecode getAccessibleBytecode(String name) {
+        return getAccessibleBytecode(name, true);
     }
 
     /**
-     * Finds bytecode accessible from this container along with its defining container,
-     * without triggering nested mixin transformation.
+     * Finds bytecode accessible from this container by searching dependency containers.
+     *
+     * @param name      fully qualified class name (dots or slashes)
+     * @param transform whether bytecode transformations may be triggered
+     * @return the resolved bytecode paired with its defining container, or {@code null} if not found
      */
-    /**
-     * Resolves bytecode within this container scope, returning both the bytecode and its defining container,
-     * without triggering nested mixin transformations.
-     */
-    public OwnedBytecode resolveScopedBytecode(String name) {
-        if (name.startsWith("/"))
-            name = name.substring(1);
-        name = name.replace('/', '.');
-
-        byte[] own = getOwnBytecodeRaw(name);
-        if (own != null)
-            return new OwnedBytecode(this, own);
-        return getAccessibleBytecodeWithOwner(name);
-    }
-
-    public OwnedBytecode getAccessibleBytecodeWithOwner(String name) {
+    public AccessibleBytecode getAccessibleBytecode(String name, boolean transform) {
         for (DependencyInfo info : dependencies) {
             byte[] code = info.extraImport.check(name)
-                    ? info.container.getOwnBytecodeRaw(name)
-                    : info.container.getPublicOwnBytecodeRaw(name);
+                    ? info.container.getOwnBytecode(name, transform)
+                    : info.container.getPublicOwnBytecode(name, transform);
             if (code != null)
-                return new OwnedBytecode(info.container, code);
+                return new AccessibleBytecode(info.container, code);
         }
         return null;
     }
 
     /**
-     * Reads raw bytecode from this container's own resources.
+     * Reads bytecode from this container's own resources (running transformations if supported).
      *
      * @param name fully qualified class name (dots or slashes)
      * @return the bytecode, or {@code null} if not found
      */
     public byte[] getOwnBytecode(String name) {
-        return resource.get(name.replace('.', '/') + ".class");
+        return getOwnBytecode(name, true);
     }
 
     /**
-     * Reads already-transformed or raw bytecode from this container without triggering transformation.
+     * Reads bytecode from this container's own resources.
+     *
+     * @param name      fully qualified class name (dots or slashes)
+     * @param transform whether bytecode transformations may be triggered
+     * @return the bytecode, or {@code null} if not found
      */
-    public byte[] getOwnBytecodeRaw(String name) {
-        return getOwnBytecode(name);
+    public byte[] getOwnBytecode(String name, boolean transform) {
+        return resource.get(name.replace('.', '/') + ".class");
     }
 
     /**
      * Reads bytecode from this container's own resources, but only if the class passes the export filter.
      */
     public byte[] getPublicOwnBytecode(String name) {
-        if (export.check(name))
-            return getOwnBytecode(name);
-        return null;
+        return getPublicOwnBytecode(name, true);
     }
 
     /**
-     * Reads already-transformed or raw bytecode without triggering transformation,
-     * if the class passes the export filter.
+     * Reads bytecode from this container's own resources if the class passes the export filter.
+     *
+     * @param name      fully qualified class name (dots or slashes)
+     * @param transform whether bytecode transformations may be triggered
+     * @return the bytecode, or {@code null} if not exported or not found
      */
-    public byte[] getPublicOwnBytecodeRaw(String name) {
+    public byte[] getPublicOwnBytecode(String name, boolean transform) {
         if (export.check(name))
-            return getOwnBytecodeRaw(name);
+            return getOwnBytecode(name, transform);
         return null;
     }
 

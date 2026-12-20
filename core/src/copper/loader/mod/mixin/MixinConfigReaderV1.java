@@ -2,7 +2,7 @@ package copper.loader.mod.mixin;
 
 import copper.loader.container.*;
 import copper.loader.container.info.*;
-import copper.loader.mod.*;
+import copper.loader.version.*;
 import copper.loader.util.*;
 
 /**
@@ -50,13 +50,8 @@ public class MixinConfigReaderV1 implements IMixinConfigReader {
         MixinInfo info = new MixinInfo();
 
         for (var entry : mixins.entrySet()) {
-            IVersionFilter filter;
             String ver = entry.getKey().trim();
-            try {
-                filter = new SemanticVersionFilter(ver);
-            } catch (Throwable e) {
-                filter = new StringVersionFilter(ver);
-            }
+            IVersionFilter filter = VersionFilters.parse(ver);
 
             if (filter.check(version)) {
                 Jval value = entry.getValue();

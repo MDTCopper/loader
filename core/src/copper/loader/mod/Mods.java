@@ -16,11 +16,6 @@ import java.util.*;
  * always placed first.</p>
  */
 public class Mods {
-    private static final String[] mindustryMetaFiles
-            = {"mod.json", "mod.hjson", "plugin.json", "plugin.hjson"};
-    private static final String[] copperMetaFiles
-            = {"copper.mod.json", "copper.mod.hjson"};
-
     private Map<String, Mod> mods;
     private List<Mod> orderedMods;
     private Map<String, Mod> pathMap;
@@ -75,10 +70,9 @@ public class Mods {
      * Scans a folder for mod files and reads their metadata.
      *
      * @param folder      the folder to scan
-     * @param metaFiles   candidate meta file names inside each mod
      * @param constructor factory that creates a {@link Mod} from a {@link File}
      */
-    private void readMod(File folder, String[] metaFiles, Func<File, Mod> constructor) {
+    private void readMod(File folder, Func<File, Mod> constructor) {
         File[] files = folder.listFiles();
         if (files != null) {
             for (File file : files) {
@@ -123,6 +117,7 @@ public class Mods {
         Map<Mod, Integer> inDegCnt = new HashMap<>();
         Map<Mod, List<Mod>> outDeg = new HashMap<>();
         Cons2<List<Mod>, String> sort = (list, type) -> {
+            int base = list.size();
             int lastSorted = 0, sorted = 0;
             while (true) {
                 for (var entry : inDegCnt.entrySet()) {
@@ -135,7 +130,7 @@ public class Mods {
                 if (lastSorted == sorted)
                     break;
                 for (int i = lastSorted; i < sorted; i++) {
-                    var l = outDeg.get(mods[i]);
+                    var l = outDeg.get(list.get(base + i));
                     if (l != null) {
                         for (Mod j : l)
                             inDegCnt.computeIfPresent(j, (k, v) -> v - 1);
@@ -213,8 +208,8 @@ public class Mods {
             Log.info("Running under vanilla mode.");
 
         Loader.platform.extractCoreMod();
-        readMod(Loader.vars.copperModFolder, copperMetaFiles, Mod::new);
-        readMod(Loader.vars.gameModFolder, mindustryMetaFiles, MindustryMod::new);
+        readMod(Loader.vars.copperModFolder, Mod::new);
+        readMod(Loader.vars.gameModFolder, MindustryMod::new);
 
         Mod core = mods.get("copper:core");
         if (core == null)

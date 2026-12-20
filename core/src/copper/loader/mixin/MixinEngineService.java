@@ -105,13 +105,24 @@ public class MixinEngineService extends MixinServiceAbstract implements ITransfo
     @Override
     public ScopedClassNode getScopedClassNode(String name, Object fromScope, boolean runTransformers, int readerFlags) throws ClassNotFoundException {
         Container scope = (fromScope instanceof Container) ? (Container) fromScope : MixinEngine.getActiveScope();
-        Container.OwnedBytecode owned = scope != null ? scope.resolveScopedBytecode(name) : null;
-        if (owned == null || owned.bytecode == null)
+        Container.AccessibleBytecode resolved = scope != null ? resolveBytecode(scope, name) : null;
+        if (resolved == null || resolved.bytecode == null)
             throw new ClassNotFoundException(name);
-        ClassReader reader = new ClassReader(owned.bytecode);
+        ClassReader reader = new ClassReader(resolved.bytecode);
         ClassNode node = new ClassNode();
         reader.accept(node, readerFlags);
-        return new ScopedClassNode(node, owned.owner);
+        return new ScopedClassNode(node, resolved.container);
+    }
+
+    private static Container.AccessibleBytecode resolveBytecode(Container scope, String name) {
+        if (name.startsWith("/"))
+            name = name.substring(1);
+        name = name.replace('/', '.');
+
+        byte[] own = scope.getOwnBytecode(name, false);
+        if (own != null)
+            return new Container.AccessibleBytecode(scope, own);
+        return scope.getAccessibleBytecode(name, false);
     }
 
     @Override

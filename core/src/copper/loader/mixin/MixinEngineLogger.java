@@ -15,8 +15,8 @@ import java.util.*;
  * misinterpreted as format specifiers.</p>
  */
 public class MixinEngineLogger extends LoggerAdapterAbstract {
-    private final Map<Level, Log.Level> map;
-    private final String prefix;
+    private Map<Level, Log.Level> map;
+    private String prefix;
 
     public MixinEngineLogger(String name) {
         super(name);

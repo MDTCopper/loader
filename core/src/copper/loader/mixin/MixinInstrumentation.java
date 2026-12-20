@@ -13,9 +13,9 @@ import java.util.jar.*;
  * Removal goes through the wrapper, the instance the JVM knows.
  */
 public class MixinInstrumentation implements Instrumentation {
-    private final Instrumentation target;
-    private final Func<ClassFileTransformer, ClassFileTransformer> wrapper;
-    private final Map<ClassFileTransformer, ClassFileTransformer> transformerWrapperMap;
+    private Instrumentation target;
+    private Func<ClassFileTransformer, ClassFileTransformer> wrapper;
+    private Map<ClassFileTransformer, ClassFileTransformer> transformerWrapperMap;
 
     public MixinInstrumentation(Instrumentation instrumentation, Func<ClassFileTransformer, ClassFileTransformer> wrapper) {
         target = instrumentation;

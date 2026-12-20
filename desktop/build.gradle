@@ -18,8 +18,8 @@ jar {
 
     manifest {
         attributes (
-            'Main-Class': 'copper.launch.JvmLauncher',
-            'Launcher-Agent-Class': 'copper.launch.JvmAgent',
+            'Main-Class': 'copper.desktop.JvmLauncher',
+            'Launcher-Agent-Class': 'copper.desktop.JvmAgent',
             'Can-Redefine-Classes': true,
             'Can-Retransform-Classes': true
         )

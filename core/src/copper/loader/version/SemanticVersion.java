@@ -1,4 +1,4 @@
-package copper.loader.mod;
+package copper.loader.version;
 
 /**
  * A semantic version ({@code MAJOR.MINOR.PATCH}) with comparison support.

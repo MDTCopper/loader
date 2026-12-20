@@ -3,6 +3,7 @@ package copper.loader.mod;
 import copper.loader.*;
 import copper.loader.container.info.*;
 import copper.loader.util.*;
+import copper.loader.version.*;
 import java.io.*;
 import java.nio.charset.*;
 import java.util.*;

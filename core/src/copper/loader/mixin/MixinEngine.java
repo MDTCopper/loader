@@ -21,17 +21,17 @@ import java.util.concurrent.atomic.*;
  * metadata for common dependencies.</p>
  */
 public class MixinEngine {
-    static final Map<String, String> configs = new ConcurrentHashMap<>();
-    static final Map<String, Object> properties = new ConcurrentHashMap<>();
+    static Map<String, String> configs = new ConcurrentHashMap<>();
+    static Map<String, Object> properties = new ConcurrentHashMap<>();
     static IMixinTransformer transformer;
     static IConsumer<MixinEnvironment.Phase> phaseConsumer;
-    static final Object transformerLock = new Object();
+    static Object transformerLock = new Object();
 
-    private static final List<MixinContainer> registeredContainers = new CopyOnWriteArrayList<>();
-    private static final Set<String> pendingFlags = ConcurrentHashMap.newKeySet();
-    private static final AtomicInteger configCounter = new AtomicInteger();
+    private static List<MixinContainer> registeredContainers = new CopyOnWriteArrayList<>();
+    private static Set<String> pendingFlags = ConcurrentHashMap.newKeySet();
+    private static AtomicInteger configCounter = new AtomicInteger();
 
-    private static final MixinEngine instance = new MixinEngine();
+    private static MixinEngine instance = new MixinEngine();
     private static volatile boolean started = false;
 
     private MixinEngine() {}
@@ -103,17 +103,24 @@ public class MixinEngine {
     }
 
     public byte[] transform(MixinContainer container, String name, byte[] code) {
+        return transform(container, name, code, container.getCacheGeneration());
+    }
+
+    public byte[] transform(MixinContainer container, String name, byte[] code, long expectedGen) {
         if (transformer == null) {
             Log.warn("mixin:" + container.id, "try to transform class when transformer is not available: " + name);
             return null;
         }
         synchronized (transformerLock) {
+            byte[] cached = container.getCachedTransformedBytecode(name);
+            if (cached != null)
+                return cached;
             Container prev = pushActiveScope(container);
             try {
                 byte[] transformed = transformer.transformClassBytes(name, name, code);
                 if (transformed == code)
                     return null;
-                return transformed;
+                return container.cacheTransformedBytecode(name, transformed, expectedGen);
             } finally {
                 popActiveScope(prev);
             }
@@ -121,6 +128,8 @@ public class MixinEngine {
     }
 
     public void setFlag(String flag) {
+        // Validate eagerly so an invalid flag cannot abort bootstrap midway.
+        MixinEnvironment.Option.valueOf(flag);
         synchronized (transformerLock) {
             if (!started) {
                 pendingFlags.add(flag);

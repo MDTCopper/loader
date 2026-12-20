@@ -1,4 +1,4 @@
-package copper.loader.mod;
+package copper.loader.version;
 
 /**
  * A version filter that checks whether a version satisfies a constraint.

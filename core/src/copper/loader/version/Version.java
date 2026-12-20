@@ -1,4 +1,4 @@
-package copper.loader.mod;
+package copper.loader.version;
 
 /**
  * Abstract base for version objects.
