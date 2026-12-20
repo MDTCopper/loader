@@ -152,11 +152,14 @@ public class Mods {
                 continue;
             inDegCnt.put(m, m.dependencies.size());
             for (var info : m.dependencies) {
-                if (!info.id.equals("mindustry") && !info.id.equals("loader") && !info.id.startsWith("mindustry:"))
-                    outDeg.computeIfAbsent(this.mods.get(info.id), k -> new ArrayList<>())
-                            .add(m);
-                else
+                if (!info.id.equals("mindustry") && !info.id.equals("loader") && !info.id.startsWith("mindustry:")) {
+                    Mod dep = this.mods.get(info.id);
+                    if (dep == null)
+                        throw new RuntimeException("missing dependency " + info.id + " for mod " + m.id);
+                    outDeg.computeIfAbsent(dep, k -> new ArrayList<>()).add(m);
+                } else {
                     inDegCnt.computeIfPresent(m, (k, v) -> v - 1);
+                }
             }
         }
         sort.get(orderedMods, "mod dependency path");
@@ -171,11 +174,15 @@ public class Mods {
                 continue;
             inDegCnt.put(m, m.mixins.size());
             for (var mixin : m.mixins) {
-                if (!mixin.id.equals("mindustry") && !mixin.id.equals("loader") && !mixin.id.startsWith("mindustry:"))
-                    outDeg.computeIfAbsent(this.mods.get(mixin.id), k -> new ArrayList<>())
-                            .add(m);
-                else
+                if (!mixin.id.equals("mindustry") && !mixin.id.equals("loader") && !mixin.id.startsWith("mindustry:")) {
+                    Mod target = this.mods.get(mixin.id);
+                    if (target != null)
+                        outDeg.computeIfAbsent(target, k -> new ArrayList<>()).add(m);
+                    else
+                        inDegCnt.computeIfPresent(m, (k, v) -> v - 1);
+                } else {
                     inDegCnt.computeIfPresent(m, (k, v) -> v - 1);
+                }
             }
         }
         sort.get(new ArrayList<>(), "mod mixin path");
