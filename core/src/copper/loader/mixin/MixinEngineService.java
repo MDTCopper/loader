@@ -61,6 +61,11 @@ public class MixinEngineService extends MixinServiceAbstract implements ITransfo
     }
 
     @Override
+    public String getScopeName(Object scope) {
+        return scope instanceof Container c ? c.id : null;
+    }
+
+    @Override
     protected ILogger createLogger(String name) {
         return new MixinEngineLogger(name);
     }
