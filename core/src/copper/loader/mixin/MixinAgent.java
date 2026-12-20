@@ -13,7 +13,6 @@ import java.lang.instrument.*;
 import java.security.*;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.zip.*;
 
 /**
  * Bridge to the SpongePowered Mixin hot swap agent, managing per-container
@@ -57,7 +56,7 @@ public class MixinAgent {
             return;
         }
         try {
-            IResource res = classpath.isDirectory() ? new FolderResource(classpath) : new ZipResource(new ZipFile(classpath));
+            IResource res = classpath.isDirectory() ? new FolderResource(classpath) : new JarResource(classpath);
             mod.container.resource.resources.add(0, res);
         } catch (Throwable e) {
             throw new RuntimeException("failed to inject classpath into the mod to debug", e);

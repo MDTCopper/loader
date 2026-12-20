@@ -6,7 +6,6 @@ import copper.loader.container.resource.*;
 import copper.loader.util.*;
 import java.io.*;
 import java.util.*;
-import java.util.zip.*;
 
 /**
  * Standard standalone desktop host implementation of {@link IPlatform}.
@@ -21,7 +20,7 @@ public class Platform implements IPlatform {
 
     /** Opens a directory or jar/zip file as an {@link IResource}. */
     static IResource openResource(File file) throws IOException {
-        return file.isDirectory() ? new FolderResource(file) : new ZipResource(new ZipFile(file));
+        return file.isDirectory() ? new FolderResource(file) : new JarResource(file);
     }
 
     @Override
