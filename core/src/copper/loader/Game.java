@@ -11,7 +11,7 @@ import java.util.*;
  * Holds information about the game being loaded (Mindustry).
  *
  * <p>On construction, the game version is read from {@code version.properties}
- * into a {@link GameVersion} and the platform variant (Desktop, Server, Android, iOS)
+ * into a {@link GameVersion} and the platform variant (Desktop, Server)
  * is detected by probing the game container for the variant's main class.</p>
  */
 public class Game {
@@ -87,8 +87,6 @@ public class Game {
 
     /** Known game platform variants, each identified by its main class name. */
     public enum Variant {
-        Android("mindustry.android.AndroidLauncher"),
-        IOS("mindustry.ios.IOSLauncher"),
         Desktop("mindustry.desktop.DesktopLauncher"),
         Server("mindustry.server.ServerLauncher"),
         Unknown("")
