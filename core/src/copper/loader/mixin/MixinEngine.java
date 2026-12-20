@@ -65,7 +65,7 @@ public class MixinEngine {
                 for (MixinInfo info : container.mixins) {
                     if (info.container instanceof MixinContainer source)
                         registeredContainers.add(source);
-                    String key = container.id + "/" + info.container.id;
+                    String key = container.id.replace(':', '-') + "/" + info.container.id.replace(':', '-');
                     configs.put(key, info.config);
                     try {
                         Mixins.addConfiguration("copper://" + key + ".json", container);

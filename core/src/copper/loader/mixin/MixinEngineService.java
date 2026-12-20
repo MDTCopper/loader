@@ -77,7 +77,7 @@ public class MixinEngineService extends MixinServiceAbstract implements ITransfo
 
     /**
      * Serves resources. Mixin configs stored in {@link MixinEngine#configs} are accessible
-     * via {@code copper://<id>.json} URIs. All other resources are fetched from the classpath.
+     * via {@code copper://<target>/<source>.json} URIs. All other resources are fetched from the classpath.
      */
     @Override
     public InputStream getResourceAsStream(String name) {
