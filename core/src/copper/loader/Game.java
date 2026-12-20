@@ -11,14 +11,13 @@ import java.util.*;
  * Holds information about the game being loaded (Mindustry).
  *
  * <p>On construction, the game version is read from {@code version.properties}
- * and the platform variant (Desktop, Server, Android, iOS) is detected by
- * probing the game container for the variant's main class bytecode.
- * Version format varies by game release type (Release, Bleeding-Edge, or Custom).</p>
+ * into a {@link GameVersion} and the platform variant (Desktop, Server, Android, iOS)
+ * is detected by probing the game container for the variant's main class.</p>
  */
 public class Game {
     public MixinContainer container;
-    public SemanticVersion version;
-    public Type type;
+    public GameVersion version;
+    public GameVersion.Type type;
     public Variant variant;
 
     /**
@@ -28,7 +27,7 @@ public class Game {
         container = Loader.platform.createGameContainer();
         container.id = "mindustry";
         container.export.addRule("include *");
-        container.dependencies.add(new DependencyInfo(Loader.vars.loaderContainer));
+        container.dependencies.add(new DependencyInfo(Loader.container));
 
         try {
             String ver = new String(container.resource.get("version.properties"), StandardCharsets.UTF_8);
@@ -37,22 +36,14 @@ public class Game {
             String verType = properties.getProperty("type");
             String verNumber = properties.getProperty("number", "0");
             String verBuild = properties.getProperty("build", "0");
-            if (verType.equals("official")) {
-                version = new SemanticVersion(verNumber + "." + verBuild);
-                type = Type.Release;
-            } else if (verType.equals("bleeding-edge")) {
-                version = new SemanticVersion(verNumber + ".0." + verBuild);
-                type = Type.BleedingEdge;
-            } else {
-                version = new SemanticVersion(verNumber);
-                type = Type.CustomBuild;
-            }
+            version = new GameVersion(verType, verNumber, verBuild);
+            type = version.type;
 
             variant = Variant.Unknown;
             for (Variant v : Variant.values()) {
                 if (v.mainClass.isEmpty())
                     continue;
-                if (container.getOwnBytecode(v.mainClass, false) == null)
+                if (!container.hasOwnClass(v.mainClass))
                     continue;
                 variant = v;
                 break;
@@ -92,13 +83,6 @@ public class Game {
         if (main == null)
             throw new RuntimeException("failed to find game main class: " + name);
         return main;
-    }
-
-    /** Game release type. */
-    public enum Type {
-        Release,
-        BleedingEdge,
-        CustomBuild
     }
 
     /** Known game platform variants, each identified by its main class name. */

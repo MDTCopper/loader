@@ -46,18 +46,18 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          ./gradlew desktop:jar -Prelease "-Pversion=$TAG"
+          ./gradlew standalone:jar -Prelease "-Pversion=$TAG"
           mkdir -p "$GITHUB_WORKSPACE/artifacts/release"
-          mv desktop/build/libs/*.jar "$GITHUB_WORKSPACE/artifacts/release/"
+          mv standalone/build/libs/*.jar "$GITHUB_WORKSPACE/artifacts/release/"
 
       # Every run ends with this pass, and each pass moves its jars out, so neither release can pick up
       # the other's. What it pushed is passed in: the commit a snapshot prints has to be one the remote
       # has, and the CI is what knows that.
       - name: Build the snapshot jars
         run: |
-          ./gradlew desktop:jar -PbuildCommit=${{ github.sha }}
+          ./gradlew standalone:jar -PbuildCommit=${{ github.sha }}
           mkdir -p "$GITHUB_WORKSPACE/artifacts/snapshot"
-          mv desktop/build/libs/*.jar "$GITHUB_WORKSPACE/artifacts/snapshot/"
+          mv standalone/build/libs/*.jar "$GITHUB_WORKSPACE/artifacts/snapshot/"
 
       - name: Publish Release and Upload Artifacts
         uses: softprops/action-gh-release@v3
@@ -89,7 +89,7 @@ jobs:
           body: |
             The newest build (`${{ github.sha }}`), replaced on every push.
 
-            No version number: the artifacts are `desktop-snapshot.jar` and `android-snapshot.jar`, and
+            No version number: the artifacts are `standalone-snapshot.jar` and `android-snapshot.jar`, and
             a running loader prints `snapshot+<commit>`. Use a versioned release for something that
             does not move.
           files: |

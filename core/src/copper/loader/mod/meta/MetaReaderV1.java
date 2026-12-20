@@ -268,7 +268,7 @@ public class MetaReaderV1 implements IMetaReader {
             RelationDescriptor desc = new RelationDescriptor();
             desc.id = id;
             if (ver.isString()) {
-                desc.version = VersionFilters.parse(ver.asString());
+                desc.version = "mindustry".equals(id) ? VersionFilters.parseGame(ver.asString()) : VersionFilters.parseMod(ver.asString());
             } else if (ver.isArray()) {
                 var vers = ver.asArray();
                 ArrayList<String> arr = new ArrayList<>();

@@ -1,5 +1,5 @@
 rootProject.name = 'loader'
 
 include 'core'
-include 'desktop'
+include 'standalone'
 include 'mod'

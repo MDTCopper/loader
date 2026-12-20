@@ -27,4 +27,9 @@ public class PrefixedResource implements IResource {
     public byte[] read(String path) {
         return target.read(this.prefix + path);
     }
+
+    @Override
+    public boolean exists(String path) {
+        return target.exists(this.prefix + path);
+    }
 }

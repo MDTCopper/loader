@@ -3,16 +3,15 @@ package copper.loader.mixin;
 import copper.loader.container.*;
 import copper.loader.util.*;
 import org.spongepowered.asm.logging.*;
+import org.spongepowered.asm.service.*;
 import java.io.*;
 import java.util.*;
 
 /**
  * Bridges Mixin's logging to Copper's {@link Log} system.
  *
- * <p>Non-error log messages are suppressed unless the active {@link MixinContainer}
- * has mixin logging enabled. Slf4j-style {@code {}} placeholders are substituted
- * directly so literal {@code %} characters in messages or stack traces are never
- * misinterpreted as format specifiers.</p>
+ * <p>Slf4j-style {@code {}} placeholders are substituted directly so literal {@code %}
+ * characters in messages or stack traces are never misinterpreted as format specifiers.</p>
  */
 public class MixinEngineLogger extends LoggerAdapterAbstract {
     private Map<Level, Log.Level> map;
@@ -38,8 +37,8 @@ public class MixinEngineLogger extends LoggerAdapterAbstract {
 
     @Override
     public void log(Level level, String text, Object ...args) {
-        Container active = MixinEngine.getActiveScope();
-        if (!shouldLog(level, active))
+        Log.Level lv = map.get(level);
+        if (lv == null || lv.ordinal() > Log.getLevel().ordinal())
             return;
         Throwable trailing = null;
         int argCount = args != null ? args.length : 0;
@@ -51,27 +50,18 @@ public class MixinEngineLogger extends LoggerAdapterAbstract {
             }
         }
         String formatted = formatMessage(text, args, argCount);
-        emit(level, active, formatted, trailing);
+        emit(lv, (Container) MixinScope.get(), formatted, trailing);
     }
 
     @Override
     public void log(Level level, String message, Throwable t) {
-        Container active = MixinEngine.getActiveScope();
-        if (!shouldLog(level, active))
+        Log.Level lv = map.get(level);
+        if (lv == null || lv.ordinal() > Log.getLevel().ordinal())
             return;
-        emit(level, active, message, t);
+        emit(lv, (Container) MixinScope.get(), message, t);
     }
 
-    private boolean shouldLog(Level level, Container active) {
-        boolean enabled = (active instanceof MixinContainer mc) && mc.isMixinLogEnabled();
-        if (!enabled && (level != Level.ERROR && level != Level.FATAL))
-            return false;
-        Log.Level lv = map.get(level);
-        return lv != null && lv.ordinal() <= Log.getLevel().ordinal();
-    }
-
-    private void emit(Level level, Container active, String message, Throwable t) {
-        Log.Level lv = map.get(level);
+    private void emit(Log.Level lv, Container active, String message, Throwable t) {
         String scopeId = active != null ? active.id : "global";
         String out = message != null ? message : "";
         if (t != null) {

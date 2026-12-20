@@ -31,4 +31,14 @@ public class FolderResource implements IResource {
             return null;
         }
     }
+
+    @Override
+    public boolean exists(String path) {
+        try {
+            File file = new File(folder, path);
+            return file.exists() && file.isFile();
+        } catch (Throwable e) {
+            return false;
+        }
+    }
 }

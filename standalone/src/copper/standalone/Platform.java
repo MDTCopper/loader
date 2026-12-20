@@ -1,6 +1,5 @@
-package copper.desktop;
+package copper.standalone;
 
-import copper.desktop.container.*;
 import copper.loader.*;
 import copper.loader.container.*;
 import copper.loader.container.resource.*;
@@ -10,11 +9,11 @@ import java.util.*;
 import java.util.zip.*;
 
 /**
- * JVM desktop platform implementation.
+ * Standard standalone desktop host implementation of {@link IPlatform}.
  *
- * <p>Provides jar/zip-based containers and native library extraction.</p>
+ * <p>Provides jar/folder-backed containers, core-mod extraction, and native library extraction.</p>
  */
-public class JvmPlatform implements IPlatform {
+public class Platform implements IPlatform {
     /** Path to the game jar files. */
     public static List<File> gameJars = new ArrayList<>();
     /** Game data directory (default: {@code .mindustry}). */
@@ -41,7 +40,7 @@ public class JvmPlatform implements IPlatform {
     @Override
     public void extractCoreMod() {
         File target = new File(Loader.vars.copperModFolder, "copper-core.jar");
-        byte[] data = Loader.vars.loaderContainer.resource.get("core-mod.jar");
+        byte[] data = Loader.container.resource.get("core-mod.jar");
         if (data == null)
             throw new RuntimeException("no core mod found in package");
         extractFile(data, target);
@@ -59,7 +58,7 @@ public class JvmPlatform implements IPlatform {
 
     @Override
     public Container createLoaderContainer() {
-        return new JvmDelegatedContainer(Loader.class.getClassLoader());
+        return new DelegatedContainer(Loader.class.getClassLoader());
     }
 
     @Override
@@ -67,10 +66,10 @@ public class JvmPlatform implements IPlatform {
         return gameData;
     }
 
-    /** Creates a {@link JvmMixinContainer} backed by zip/jar files or directories. */
+    /** Creates a {@link MixinContainer} backed by zip/jar files or directories. */
     private MixinContainer createJarContainer(List<File> files) {
         try {
-            MixinContainer container = new JvmMixinContainer();
+            MixinContainer container = new MixinContainer();
             for (var file : files)
                 container.resource.resources.add(openResource(file));
             return container;

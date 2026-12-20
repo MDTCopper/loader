@@ -104,7 +104,7 @@ public class MixinEngineService extends MixinServiceAbstract implements ITransfo
 
     @Override
     public ScopedClassNode getScopedClassNode(String name, Object fromScope, boolean runTransformers, int readerFlags) throws ClassNotFoundException {
-        Container scope = (fromScope instanceof Container) ? (Container) fromScope : MixinEngine.getActiveScope();
+        Container scope = (Container) (fromScope != null ? fromScope : MixinScope.get());
         Container.AccessibleBytecode resolved = scope != null ? resolveBytecode(scope, name) : null;
         if (resolved == null || resolved.bytecode == null)
             throw new ClassNotFoundException(name);
@@ -127,7 +127,7 @@ public class MixinEngineService extends MixinServiceAbstract implements ITransfo
 
     @Override
     public ClassNode getClassNode(String name, boolean runTransformers, int readerFlags) throws ClassNotFoundException {
-        return getScopedClassNode(name, MixinEngine.getActiveScope(), runTransformers, readerFlags).node;
+        return getScopedClassNode(name, MixinScope.get(), runTransformers, readerFlags).node;
     }
 
     @Override
@@ -147,7 +147,7 @@ public class MixinEngineService extends MixinServiceAbstract implements ITransfo
         } catch (ClassNotFoundException e) {
             // a mixin's target class belongs to a container, not to the engine's own classpath;
             // the hot swap agent needs it to redefine the target when a mixin is reloaded
-            Container active = MixinEngine.getActiveScope();
+            Container active = (Container) MixinScope.get();
             if (active != null) {
                 Class<?> clazz = active.loadOwnClass(name);
                 if (clazz == null)
@@ -155,7 +155,7 @@ public class MixinEngineService extends MixinServiceAbstract implements ITransfo
                 if (clazz != null)
                     return clazz;
             } else {
-                for (MixinContainer c : MixinEngine.getRegisteredContainers()) {
+                for (MixinContainer c : MixinEngine.registeredContainers) {
                     Class<?> clazz = c.loadOwnClass(name);
                     if (clazz != null)
                         return clazz;

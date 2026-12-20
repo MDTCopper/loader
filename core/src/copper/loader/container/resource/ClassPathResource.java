@@ -23,4 +23,13 @@ public class ClassPathResource implements IResource {
             return null;
         }
     }
+
+    @Override
+    public boolean exists(String path) {
+        try {
+            return loader.getResource(path) != null;
+        } catch (Throwable e) {
+            return false;
+        }
+    }
 }

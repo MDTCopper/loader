@@ -51,7 +51,7 @@ public class MixinConfigReaderV1 implements IMixinConfigReader {
 
         for (var entry : mixins.entrySet()) {
             String ver = entry.getKey().trim();
-            IVersionFilter filter = VersionFilters.parse(ver);
+            IVersionFilter filter = version instanceof GameVersion ? VersionFilters.parseGame(ver) : VersionFilters.parseMod(ver);
 
             if (filter.check(version)) {
                 Jval value = entry.getValue();

@@ -9,4 +9,11 @@ public interface IResource {
      * @return the raw bytes, or {@code null} if not found
      */
     byte[] read(String path);
+
+    /**
+     * Checks whether a resource exists at {@code path} without reading its contents.
+     */
+    default boolean exists(String path) {
+        return read(path) != null;
+    }
 }

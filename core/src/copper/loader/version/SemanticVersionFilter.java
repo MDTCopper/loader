@@ -16,6 +16,8 @@ import java.util.*;
 public class SemanticVersionFilter implements IVersionFilter {
     protected Expr root;
 
+    protected SemanticVersionFilter() {}
+
     /**
      * @param rule the version filter expression string, or {@code null}/empty for "always match"
      */
@@ -31,8 +33,8 @@ public class SemanticVersionFilter implements IVersionFilter {
 
     @Override
     public boolean check(Version v) {
-        if (v instanceof SemanticVersion ver)
-            return root != null && root.evaluate(ver);
+        if (v instanceof SemanticVersion)
+            return root != null && root.evaluate(v);
         return false;
     }
 
@@ -98,7 +100,7 @@ public class SemanticVersionFilter implements IVersionFilter {
             return tokens;
         }
 
-        private boolean isOperatorChar(char c) {
+        protected boolean isOperatorChar(char c) {
             return c == '>' || c == '<' || c == '=' || c == '!' || c == '^' || c == '~';
         }
 
@@ -110,7 +112,7 @@ public class SemanticVersionFilter implements IVersionFilter {
             return sb.toString();
         }
 
-        private boolean isVersionChar(char c) {
+        protected boolean isVersionChar(char c) {
             return Character.isDigit(c) || c == '.' || c == 'x' || c == 'X' || c == '*';
         }
 
@@ -127,19 +129,19 @@ public class SemanticVersionFilter implements IVersionFilter {
     // 2. Parser — builds an Expr AST from tokens
     // ==========================================
 
-    /** An AST node that can be evaluated against a SemanticVersion. */
-    protected interface Expr { boolean evaluate(SemanticVersion v); }
+    /** An AST node that can be evaluated against a Version. */
+    protected interface Expr { boolean evaluate(Version v); }
 
     protected static class AndExpr implements Expr {
         Expr left, right;
         AndExpr(Expr l, Expr r) { left = l; right = r; }
-        public boolean evaluate(SemanticVersion v) { return left.evaluate(v) && right.evaluate(v); }
+        public boolean evaluate(Version v) { return left.evaluate(v) && right.evaluate(v); }
     }
 
     protected static class OrExpr implements Expr {
         Expr left, right;
         OrExpr(Expr l, Expr r) { left = l; right = r; }
-        public boolean evaluate(SemanticVersion v) { return left.evaluate(v) || right.evaluate(v); }
+        public boolean evaluate(Version v) { return left.evaluate(v) || right.evaluate(v); }
     }
 
     protected static class Parser {
@@ -214,10 +216,18 @@ public class SemanticVersionFilter implements IVersionFilter {
                     versionB = nextT.value;
                     pos++;
                 }
-                return new AndExpr(new SemverRule(">=", versionStr), new SemverRule("<=", versionB));
+                return buildRange(versionStr, versionB);
             }
 
-            return new SemverRule(op, versionStr);
+            return buildRule(op, versionStr);
+        }
+
+        protected Expr buildRule(String op, String verStr) {
+            return new SemverRule(op, verStr);
+        }
+
+        protected Expr buildRange(String verA, String verB) {
+            return new AndExpr(buildRule(">=", verA), buildRule("<=", verB));
         }
     }
 
@@ -248,7 +258,9 @@ public class SemanticVersionFilter implements IVersionFilter {
         }
 
         @Override
-        public boolean evaluate(SemanticVersion v) {
+        public boolean evaluate(Version version) {
+            if (!(version instanceof SemanticVersion v))
+                return false;
             if (op.equals("=")) return matchEq(v);
             if (op.equals("!=")) return !matchEq(v);
             if (op.equals(">")) return matchGt(v);

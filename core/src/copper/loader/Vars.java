@@ -1,12 +1,10 @@
 package copper.loader;
 
-import copper.loader.container.*;
 import copper.loader.util.*;
 import java.io.*;
-import java.nio.charset.*;
 
 /**
- * Holds all runtime paths and loader metadata.
+ * Holds runtime paths and flags.
  */
 public class Vars {
     /** The game's data directory (e.g., {@code ~/.mindustry}). */
@@ -20,14 +18,6 @@ public class Vars {
     /** Copper mod data folder ({@code {gameData}/copper/datas}). */
     public File copperModDataFolder;
 
-    /** Container representing the loader's own classes. */
-    public Container loaderContainer;
-    /**
-     * The installed loader version and what identifies this build, read from {@code version.properties}.
-     * Always numeric for mod dependency checks; {@link LoaderVersion#versionLabel()} is the readable form.
-     */
-    public LoaderVersion loaderVersion;
-
     /** When {@code true}, loads the vanilla game without the non-hidden copper core mod. */
     public boolean vanillaMode = false;
     /** When {@code false}, skips writing logs to the file. */
@@ -39,8 +29,7 @@ public class Vars {
     private boolean inited = false;
 
     /**
-     * Sets up all runtime folders, the loader container, and the loader version.
-     * Only does the work once: later calls are ignored.
+     * Sets up all runtime folders. Only does the work once: later calls are ignored.
      */
     public void init() {
         if (inited)
@@ -56,18 +45,6 @@ public class Vars {
             gameModFolder.mkdirs();
             copperModFolder.mkdirs();
             copperModDataFolder.mkdirs();
-        }
-
-        loaderContainer = Loader.platform.createLoaderContainer();
-        loaderContainer.id = "loader";
-        loaderContainer.export.addRule("include *");
-        loaderContainer.init();
-
-        try {
-            String ver = new String(loaderContainer.resource.get("version.properties"), StandardCharsets.UTF_8);
-            loaderVersion = new LoaderVersion(ver);
-        } catch (Throwable e) {
-            throw new RuntimeException("failed to read loader version", e);
         }
         inited = true;
     }

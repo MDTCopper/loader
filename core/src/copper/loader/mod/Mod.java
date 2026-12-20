@@ -166,8 +166,8 @@ public class Mod {
                 if (!dep.version.check(Loader.game.version))
                     throw new RuntimeException("game version is rejected by " + id + " : " + Loader.game.version.toString());
             } else if (dep.id.equals("loader")) {
-                if (!dep.version.check(Loader.vars.loaderVersion))
-                    throw new RuntimeException("loader version is rejected by " + id + " : " + Loader.vars.loaderVersion.toString());
+                if (!dep.version.check(Loader.version))
+                    throw new RuntimeException("loader version is rejected by " + id + " : " + Loader.version.toString());
             } else {
                 Mod o = Loader.mods.getModById(dep.id);
                 if (o == null)
@@ -191,8 +191,8 @@ public class Mod {
                 if (con.version.check(Loader.game.version))
                     throw new RuntimeException("game version is rejected by " + id + " : " + Loader.game.version.toString());
             } else if (con.id.equals("loader")) {
-                if (con.version.check(Loader.vars.loaderVersion))
-                    throw new RuntimeException("loader version is rejected by " + id + " : " + Loader.vars.loaderVersion.toString());
+                if (con.version.check(Loader.version))
+                    throw new RuntimeException("loader version is rejected by " + id + " : " + Loader.version.toString());
             } else {
                 Mod o = Loader.mods.getModById(con.id);
                 if (o == null)

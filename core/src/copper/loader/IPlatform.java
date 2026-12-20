@@ -4,10 +4,11 @@ import copper.loader.container.*;
 import java.io.*;
 
 /**
- * Platform abstraction layer.
+ * Desktop host abstraction layer.
  *
- * <p>Each supported platform (JVM desktop, Android, etc.) implements this interface
- * to provide platform-specific behaviour such as library extraction and container construction.</p>
+ * <p>Each desktop host integration (the standalone launcher, third-party launchers, etc.)
+ * implements this interface to provide host-specific behaviour such as library extraction,
+ * game data location, and container construction.</p>
  */
 public interface IPlatform {
     /**

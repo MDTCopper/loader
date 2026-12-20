@@ -45,6 +45,13 @@ public abstract class Container {
     public void init() {}
 
     /**
+     * Checks whether this container owns a class file for {@code name} without reading its bytecode.
+     */
+    public boolean hasOwnClass(String name) {
+        return resource.has(name.replace('.', '/') + ".class");
+    }
+
+    /**
      * Finds bytecode accessible from this container by searching dependency containers.
      *
      * @param name fully qualified class name (dots or slashes)

@@ -1,6 +1,5 @@
-package copper.loader;
+package copper.loader.version;
 
-import copper.loader.version.*;
 import java.io.*;
 import java.util.*;
 

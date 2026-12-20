@@ -22,9 +22,7 @@ public class ResourceProvider {
      * @return the raw bytes, or {@code null} if not found
      */
     public byte[] get(String path) {
-        path = path.replace('\\', '/');
-        if (path.startsWith("/"))
-            path = path.substring(1);
+        path = normalize(path);
         for (IResource resource : resources) {
             try {
                 byte[] data = resource.read(path);
@@ -33,5 +31,24 @@ public class ResourceProvider {
             } catch (Throwable ignored) {}
         }
         return null;
+    }
+
+    /**
+     * Checks whether a file exists in this provider's resource chain without reading its contents.
+     */
+    public boolean has(String path) {
+        path = normalize(path);
+        for (IResource resource : resources) {
+            try {
+                if (resource.exists(path))
+                    return true;
+            } catch (Throwable ignored) {}
+        }
+        return false;
+    }
+
+    private static String normalize(String path) {
+        path = path.replace('\\', '/');
+        return path.startsWith("/") ? path.substring(1) : path;
     }
 }

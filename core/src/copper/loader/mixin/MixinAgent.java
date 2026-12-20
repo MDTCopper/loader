@@ -1,16 +1,23 @@
 package copper.loader.mixin;
 
+import copper.loader.*;
 import copper.loader.container.*;
 import copper.loader.container.info.*;
+import copper.loader.container.resource.*;
 import copper.loader.func.*;
+import copper.loader.mod.*;
+import copper.loader.util.*;
+import org.spongepowered.asm.service.*;
+import java.io.*;
 import java.lang.instrument.*;
 import java.security.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.zip.*;
 
 /**
  * Bridge to the SpongePowered Mixin hot swap agent, managing per-container
- * redefine/remixin policies on the shared global engine.
+ * redefine/remixin policies and mod debug attachment on the shared global engine.
  */
 public class MixinAgent {
     private static class AgentPolicy {
@@ -27,8 +34,92 @@ public class MixinAgent {
 
     private static Map<ClassLoader, AgentPolicy> policies = new ConcurrentHashMap<>();
     private static boolean setup = false;
+    private static Instrumentation instrumentation;
+    private static Mod debugMod;
 
     private MixinAgent() {}
+
+    /** Stores the JVM {@link Instrumentation} handle supplied by the host agent entry point. */
+    public static void init(Instrumentation instrumentation) {
+        MixinAgent.instrumentation = instrumentation;
+    }
+
+    /**
+     * Puts the classpath of a debugged mod in front of its jar and asks Mixin for hot swap.
+     *
+     * <p>Runs before the game starts: the injected classes must win before the mod is loaded,
+     * and the mixin transformer decides whether it gets a hot swap agent while it is created,
+     * which only reads the option from the system properties.</p>
+     */
+    public static void attachDebug(Mod mod, File classpath) {
+        if (instrumentation == null) {
+            Log.warn("the launcher agent is not running, ignoring mod debug request");
+            return;
+        }
+        try {
+            IResource res = classpath.isDirectory() ? new FolderResource(classpath) : new ZipResource(new ZipFile(classpath));
+            mod.container.resource.resources.add(0, res);
+        } catch (Throwable e) {
+            throw new RuntimeException("failed to inject classpath into the mod to debug", e);
+        }
+
+        System.setProperty("mixin.hotSwap", "true");
+        debugMod = mod;
+    }
+
+    /**
+     * Hands the instrumentation to the mixin agent for every container that can be redefined.
+     *
+     * <p>Runs after {@code Loader.launch()}: containers register with the mixin engine there, and
+     * there is nothing to set up on a container before that.</p>
+     */
+    public static void launchDebug() {
+        if (instrumentation == null || debugMod == null)
+            return;
+        Mod mod = debugMod;
+        debugMod = null;
+
+        MixinEngine engine = MixinEngine.getInstance();
+        Set<String> processed = new HashSet<>();
+        processed.add(mod.id);
+        register(instrumentation, mod.container, true, true);
+        for (var mixin : mod.mixins) {
+            if (!processed.add(mixin.id))
+                continue;
+            MixinContainer target = findContainer(mixin.id);
+            if (target != null)
+                register(instrumentation, target, false, true);
+        }
+
+        if (!processed.contains("mindustry") && engine.isRegistered(Loader.game.container))
+            register(instrumentation, Loader.game.container, false, false);
+        Loader.mods.eachMod(m -> {
+            if (processed.contains(m.id))
+                return;
+            if (engine.isRegistered(m.container))
+                register(instrumentation, m.container, false, false);
+        });
+
+        instrumentation.addTransformer(new RedefineFilter());
+    }
+
+    /** Releases stored instrumentation and pending debug state. */
+    public static void dispose() {
+        instrumentation = null;
+        debugMod = null;
+    }
+
+    /** Returns whether a mod debug session is armed and ready for {@link #launchDebug()}. */
+    public static boolean isAttached() {
+        return instrumentation != null && debugMod != null;
+    }
+
+    private static MixinContainer findContainer(String id) {
+        if ("mindustry".equals(id))
+            return Loader.game.container;
+        Mod mod = Loader.mods.getModById(id);
+        return mod != null ? mod.container : null;
+    }
 
     /**
      * Registers hot swap policy for a container and installs the shared mixin agent wrapper once.
@@ -42,7 +133,7 @@ public class MixinAgent {
      */
     public static void register(Instrumentation instrumentation, MixinContainer container, boolean allowRedefine, boolean allowRemixin) {
         ClassLoader cl = container.getClassLoader();
-        if (!container.hasMixinEngine() || cl == null)
+        if (!MixinEngine.getInstance().isRegistered(container) || cl == null)
             return;
         policies.put(cl, new AgentPolicy(container, allowRedefine, allowRemixin));
         try {
@@ -57,18 +148,18 @@ public class MixinAgent {
                     if (policy != null) {
                         if (!policy.allowRedefine)
                             return policy.container.getOwnBytecode(className.replace('/', '.'));
-                        Container prev = MixinEngine.pushActiveScope(policy.container);
+                        Object prev = MixinScope.push(policy.container);
                         try {
                             return target.transform(loader, className, classBeingRedefined, protectionDomain, classfileBuffer);
                         } finally {
-                            MixinEngine.popActiveScope(prev);
+                            MixinScope.pop(prev);
                         }
                     } else if (loader == getStubLoader()) {
                         String dotName = className.replace('/', '.');
                         List<AgentPolicy> matched = new ArrayList<>();
                         for (AgentPolicy p : policies.values()) {
                             for (MixinInfo info : p.container.mixins) {
-                                if (info.container.getOwnBytecode(dotName, false) != null) {
+                                if (info.container.hasOwnClass(dotName)) {
                                     matched.add(p);
                                     break;
                                 }
@@ -82,7 +173,7 @@ public class MixinAgent {
                             if (!p.allowRemixin)
                                 continue;
                             p.container.clearTransformedBytecodes();
-                            Container prev = MixinEngine.pushActiveScope(p.container);
+                            Object prev = MixinScope.push(p.container);
                             try {
                                 byte[] res = target.transform(loader, className, classBeingRedefined, protectionDomain, classfileBuffer);
                                 if (res == org.spongepowered.tools.agent.MixinAgent.ERROR_BYTECODE
@@ -92,7 +183,7 @@ public class MixinAgent {
                                     result = res;
                                 }
                             } finally {
-                                MixinEngine.popActiveScope(prev);
+                                MixinScope.pop(prev);
                             }
                         }
                         if (failed)
@@ -117,7 +208,7 @@ public class MixinAgent {
      * re-apply mixins to every class the JVM redefines.</p>
      */
     static synchronized void setup(Instrumentation instrumentation, Func<ClassFileTransformer, ClassFileTransformer> wrapper) {
-        if (setup || !MixinEngine.isStarted())
+        if (setup || !MixinEngine.started)
             return;
         var wrapped = new MixinInstrumentation(instrumentation, wrapper);
         org.spongepowered.tools.agent.MixinAgent.init(wrapped);
@@ -132,5 +223,38 @@ public class MixinAgent {
     /** The loader the framework defines its stub mixin classes in. */
     public static ClassLoader getStubLoader() {
         return org.spongepowered.tools.agent.MixinAgent.getClassLoader();
+    }
+
+    /**
+     * Serves bytecode for a redefined class that no container wrapper covers: a class of a container
+     * without mixin engine registration is re-read from the container, a loader class from disk, so a class
+     * recompiled while debugging replaces what the JVM holds. Containers registered with the mixin engine
+     * keep the bytecode their wrapper produced.
+     */
+    private static class RedefineFilter implements ClassFileTransformer {
+        @Override
+        public byte[] transform(ClassLoader loader, String className, Class<?> classBeingRedefined, ProtectionDomain protectionDomain, byte[] classfileBuffer) {
+            if (className == null)
+                return classfileBuffer;
+            MixinContainer container = null;
+            if (loader == Loader.game.container.getClassLoader()) {
+                container = Loader.game.container;
+            } else {
+                var mod = Loader.mods.getModByClassLoader(loader);
+                if (mod != null)
+                    container = mod.container;
+            }
+
+            if (container != null) {
+                return MixinEngine.getInstance().isRegistered(container) ? classfileBuffer :
+                        container.getOwnBytecode(className.replace('/', '.'));
+            }
+
+            if (loader != Loader.class.getClassLoader())
+                return classfileBuffer;
+            // classes the JVM generates itself, such as proxies, have no class file to re-read
+            InputStream stream = Loader.class.getClassLoader().getResourceAsStream(className + ".class");
+            return stream == null ? classfileBuffer : Streams.readAllBytes(stream);
+        }
     }
 }

@@ -2,7 +2,6 @@ package copper.loader.container.resource;
 
 import copper.loader.util.*;
 import java.io.*;
-import java.util.*;
 import java.util.zip.*;
 
 /**
@@ -30,6 +29,16 @@ public class ZipResource implements IResource {
             }
         } catch (Throwable e) {
             return null;
+        }
+    }
+
+    @Override
+    public boolean exists(String path) {
+        try {
+            ZipEntry entry = file.getEntry(path);
+            return entry != null && !entry.isDirectory();
+        } catch (Throwable e) {
+            return false;
         }
     }
 }

@@ -17,7 +17,7 @@ public abstract class CCrashHandler {
     private static void filterModCause(Throwable e, CallbackInfoReturnable<Mods.LoadedMod> ci) {
         if (Vars.mods == null)
             return;
-        // the game is launched by copper loader, so copper.desktop.* will appear in stacktrace
+        // the game is launched by copper loader, so copper.standalone.* will appear in stacktrace
         // with `copper` in package name, the game's `CrashHandler.getMatches(...)` will match the copper core mod
         // but most of time, it isn't the true cause of the crash
         if (ci.getReturnValue() != null) {

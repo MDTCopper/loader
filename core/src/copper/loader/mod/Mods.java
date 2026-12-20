@@ -195,7 +195,7 @@ public class Mods {
     private void resolveMod() {
         DependencyInfo coreInfo = new DependencyInfo(mods.get("copper:core").container);
         DependencyInfo gameInfo = new DependencyInfo(Loader.game.container);
-        DependencyInfo loaderInfo = new DependencyInfo(Loader.vars.loaderContainer);
+        DependencyInfo loaderInfo = new DependencyInfo(Loader.container);
         eachMod(m -> {
             if (!m.id.equals("copper:core"))
                 m.container.dependencies.add(coreInfo);
@@ -221,7 +221,7 @@ public class Mods {
         Mod core = mods.get("copper:core");
         if (core == null)
             throw new RuntimeException("core mod is not found");
-        core.version = Loader.vars.loaderVersion;
+        core.version = Loader.version;
         // Keep the core mod loaded but hidden from the vanilla game.
         if (Loader.vars.vanillaMode)
             core.hidden = true;

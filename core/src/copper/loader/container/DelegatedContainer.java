@@ -1,16 +1,16 @@
 package copper.loader.container;
 
+import copper.loader.container.resource.*;
+
 /**
- * An abstract container that delegates class loading to an existing {@link ClassLoader}.
- *
- * <p>Resource access must be configured separately by subclasses (e.g. by adding
- * a {@link copper.loader.container.resource.ClassPathResource} to {@code resource.resources}).</p>
+ * A container that delegates class loading and resource lookup to an existing {@link ClassLoader}.
  */
-public abstract class DelegatedContainer extends Container {
+public class DelegatedContainer extends Container {
     protected ClassLoader loader;
 
     public DelegatedContainer(ClassLoader target) {
         loader = target;
+        resource.resources.add(new ClassPathResource(target));
     }
 
     @Override
