@@ -37,12 +37,20 @@ public class Mod {
     public boolean hidden;
     /** The mod's semantic version. */
     public Version version;
-    /** Fully qualified main class name. */
+    /** Fully qualified main class name (or custom adapter declaration). */
     public String main;
+    /** Language adapter name used to instantiate {@link #main} (defaults to {@code "default"}). */
+    public String mainAdapter;
     /** URL to the mod's repository or homepage. */
     public String repo;
     /** Additional ModMeta fields (e.g. subtitle), stored as a plain JSON string. */
     public String extraMeta;
+    /** Namespaced custom metadata ({@code author:modname → arbitrary JSON value}). */
+    public Map<String, Jval> custom;
+    /** Declared entrypoints ({@code entrypointKey → list of adapter-paired definitions}). */
+    public Map<String, List<EntrypointDescriptor>> entrypoints;
+    /** Declared language adapters ({@code adapterName → implementation class FQCN}). */
+    public Map<String, String> languageAdapters;
 
     /** Declared dependency descriptors. */
     public List<RelationDescriptor> dependencies;
@@ -63,19 +71,30 @@ public class Mod {
     public Object instance;
 
     /**
-     * Creates a mod by reading its jar/directory and parsing its meta file.
-     *
-     * @param baseFile the mod file (jar/zip or directory)
+     * Package-private empty constructor for testing.
      */
-    Mod(File baseFile) {
+    Mod() {
         id = author = name = description = main = repo = "";
+        mainAdapter = EntrypointDescriptor.DEFAULT_ADAPTER;
         extraMeta = "{}";
         hidden = false;
+        custom = new LinkedHashMap<>();
+        entrypoints = new LinkedHashMap<>();
+        languageAdapters = new LinkedHashMap<>();
         dependencies = new ArrayList<>();
         conflicts = new ArrayList<>();
         mixins = new ArrayList<>();
         exportRules = new ArrayList<>();
         importRules = new HashMap<>();
+    }
+
+    /**
+     * Creates a mod by reading its jar/directory and parsing its meta file.
+     *
+     * @param baseFile the mod file (jar/zip or directory)
+     */
+    Mod(File baseFile) {
+        this();
         try {
             file = baseFile;
             container = Loader.platform.createModContainer(file);
@@ -84,6 +103,28 @@ public class Mod {
         } catch (Throwable e) {
             throw new RuntimeException("failed to read mod: " + baseFile.getName(), e);
         }
+    }
+
+    /**
+     * Returns whether this mod declares custom metadata under the given mod id namespace
+     * (e.g. {@code "author:modname"}).
+     */
+    public boolean hasCustom(String namespace) {
+        return custom.containsKey(namespace);
+    }
+
+    /**
+     * Returns the custom metadata value under the given mod id namespace, or {@code null} if absent.
+     */
+    public Jval getCustom(String namespace) {
+        return custom.get(namespace);
+    }
+
+    /**
+     * Returns an unmodifiable view of all namespaced custom metadata entries.
+     */
+    public Map<String, Jval> getCustomValues() {
+        return Collections.unmodifiableMap(custom);
     }
 
     /**
@@ -120,14 +161,19 @@ public class Mod {
     }
 
     /**
-     * Invokes the mod main class's static {@code init()} method, if present.
+     * Invokes the mod main class's static {@code bootstrap()} method, if present.
      */
     void bootstrap() {
         try {
-            Class<?> main = container.loadPublicOwnClass(this.main);
-            if (main == null)
-                throw new RuntimeException("main class is not found: " + this.main);
-            Method init = main.getMethod("bootstrap");
+            int sep = this.main.indexOf("::");
+            String className = sep < 0 ? this.main : this.main.substring(0, sep);
+            Class<?> mainClass = container.loadPublicOwnClass(className);
+            if (mainClass == null) {
+                if (EntrypointDescriptor.DEFAULT_ADAPTER.equals(mainAdapter))
+                    throw new RuntimeException("main class is not found: " + className);
+                return;
+            }
+            Method init = mainClass.getMethod("bootstrap");
             int modifiers = init.getModifiers();
             if (Modifier.isStatic(modifiers) && Modifier.isPublic(modifiers))
                 init.invoke(null);
@@ -138,16 +184,23 @@ public class Mod {
     }
 
     /**
-     * Instantiates the mod main class via its no-arg constructor.
+     * Instantiates the mod main class via its configured {@link LanguageAdapter}.
      */
     void load() {
         if (instance != null)
             return;
         try {
-            Class<?> main = container.loadOwnClass(this.main);
-            if (main == null)
-                throw new RuntimeException("main class is not found: " + this.main);
-            instance = main.getDeclaredConstructor().newInstance();
+            String adapterName = (mainAdapter == null || mainAdapter.isEmpty())
+                    ? EntrypointDescriptor.DEFAULT_ADAPTER
+                    : mainAdapter;
+            LanguageAdapter adapter = EntrypointDescriptor.DEFAULT_ADAPTER.equals(adapterName)
+                    ? LanguageAdapter.getDefault()
+                    : (Loader.mods != null ? Loader.mods.getLanguageAdapter(adapterName) : null);
+            if (adapter == null)
+                throw new RuntimeException("unknown language adapter for main class: " + adapterName);
+            instance = adapter.create(this, this.main, Object.class);
+            if (instance == null)
+                throw new RuntimeException("language adapter '" + adapterName + "' returned null for main: " + this.main);
         } catch (Throwable e) {
             throw new RuntimeException("failed to load mod: " + id, e);
         }
@@ -184,6 +237,17 @@ public class Mod {
                     container.dependencies.add(info);
                 }
             }
+        }
+
+        // Auto-wire exported class visibility for optional entrypoint providers whose key
+        // starts with an installed mod's id ("author:mod" or "author:mod:subkey").
+        for (String key : entrypoints.keySet()) {
+            String ownerId = extractNamespaceModId(key);
+            if (ownerId == null || ownerId.equals(id) || ownerId.equals("copper:core"))
+                continue;
+            Mod owner = Loader.mods.getModById(ownerId);
+            if (owner != null && owner.container != null && !hasContainerDependency(owner.container))
+                container.dependencies.add(new DependencyInfo(owner.container));
         }
 
         for (RelationDescriptor con : conflicts) {
@@ -231,5 +295,23 @@ public class Mod {
                 throw new RuntimeException("failed to read mixin config in mod " + id + " : " + mixin.configPath, e);
             }
         }
+    }
+
+    private boolean hasContainerDependency(Container target) {
+        for (DependencyInfo info : container.dependencies) {
+            if (info.container == target)
+                return true;
+        }
+        return false;
+    }
+
+    private static String extractNamespaceModId(String key) {
+        if (key == null)
+            return null;
+        String[] parts = key.split(":", -1);
+        if (parts.length < 2)
+            return null;
+        String candidate = parts[0] + ":" + parts[1];
+        return MetaReaderV1.isValidModId(candidate) ? candidate : null;
     }
 }

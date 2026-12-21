@@ -5,6 +5,7 @@ import copper.loader.container.info.*;
 import copper.loader.func.*;
 import copper.loader.util.*;
 import java.io.*;
+import java.lang.reflect.*;
 import java.util.*;
 
 /**
@@ -20,6 +21,8 @@ public class Mods {
     private List<Mod> orderedMods;
     private Map<String, Mod> pathMap;
     private Map<ClassLoader, Mod> clMap;
+    private Map<String, LanguageAdapter> languageAdapters;
+    private EntrypointManager entrypointManager;
     private State state;
 
     public Mods() {
@@ -27,7 +30,34 @@ public class Mods {
         orderedMods = new ArrayList<>();
         pathMap = new HashMap<>();
         clMap = new HashMap<>();
+        languageAdapters = new LinkedHashMap<>();
+        languageAdapters.put(EntrypointDescriptor.DEFAULT_ADAPTER, LanguageAdapter.getDefault());
+        entrypointManager = new EntrypointManager(this::getLanguageAdapter);
         state = State.None;
+    }
+
+    /**
+     * Package-private helper for unit tests to register synthetic mods in load order.
+     */
+    void registerForTest(Mod mod) {
+        mods.put(mod.id, mod);
+        orderedMods.add(mod);
+    }
+
+    /**
+     * Looks up a registered {@link LanguageAdapter} by name (e.g. {@code "default"}, {@code "kotlin"}).
+     */
+    public LanguageAdapter getLanguageAdapter(String name) {
+        if (name == null || name.isEmpty())
+            return LanguageAdapter.getDefault();
+        return languageAdapters.get(name);
+    }
+
+    /**
+     * Returns an unmodifiable view of all registered language adapters.
+     */
+    public Map<String, LanguageAdapter> getLanguageAdapters() {
+        return Collections.unmodifiableMap(languageAdapters);
     }
 
     /**
@@ -64,6 +94,75 @@ public class Mods {
      */
     public List<Mod> getMods() {
         return orderedMods;
+    }
+
+    /**
+     * Returns whether any loaded mod declares an entrypoint under {@code key},
+     * without loading or instantiating any entrypoint classes.
+     */
+    public boolean hasEntrypoints(String key) {
+        return entrypointManager.hasEntrypoints(orderedMods, key);
+    }
+
+    /**
+     * Returns all entrypoint containers declared under {@code key} in mod load order.
+     * Entrypoint instances are created lazily on {@link EntrypointContainer#getEntrypoint()}.
+     */
+    public <T> List<EntrypointContainer<T>> getEntrypointContainers(String key, Class<T> type) {
+        return entrypointManager.getEntrypointContainers(orderedMods, key, type);
+    }
+
+    /**
+     * Returns all instantiated entrypoints declared under {@code key} in mod load order.
+     */
+    public <T> List<T> getEntrypoints(String key, Class<T> type) {
+        return entrypointManager.getEntrypoints(orderedMods, key, type);
+    }
+
+    /**
+     * Invokes {@code invoker} for every entrypoint declared under {@code key} in mod load order.
+     */
+    public <T> void invokeEntrypoints(String key, Class<T> type, Cons<T> invoker) {
+        entrypointManager.invokeEntrypoints(orderedMods, key, type, invoker);
+    }
+
+    /**
+     * Instantiates and registers all {@link LanguageAdapter}s declared by loaded mods.
+     */
+    void initLanguageAdapters() {
+        Map<String, String> ownerMap = new HashMap<>();
+        ownerMap.put(EntrypointDescriptor.DEFAULT_ADAPTER, "loader");
+
+        for (Mod mod : orderedMods) {
+            if (mod.languageAdapters == null || mod.languageAdapters.isEmpty())
+                continue;
+            for (var entry : mod.languageAdapters.entrySet()) {
+                String name = entry.getKey();
+                String className = entry.getValue();
+                if (languageAdapters.containsKey(name)) {
+                    throw new RuntimeException("duplicate language adapter '" + name
+                            + "' declared by mod " + mod.id + " (already provided by " + ownerMap.get(name) + ")");
+                }
+                try {
+                    Class<?> clazz = mod.container.loadOwnClass(className);
+                    if (clazz == null)
+                        throw new RuntimeException("language adapter class not found: " + className);
+                    if (!LanguageAdapter.class.isAssignableFrom(clazz)) {
+                        throw new RuntimeException("language adapter class " + className
+                                + " does not implement " + LanguageAdapter.class.getName());
+                    }
+                    Constructor<?> ctor = clazz.getDeclaredConstructor();
+                    if (!Modifier.isPublic(ctor.getModifiers()) || !Modifier.isPublic(clazz.getModifiers()))
+                        ctor.setAccessible(true);
+                    LanguageAdapter adapter = (LanguageAdapter) ctor.newInstance();
+                    languageAdapters.put(name, adapter);
+                    ownerMap.put(name, mod.id);
+                } catch (Throwable e) {
+                    throw new RuntimeException("failed to initialize language adapter '" + name
+                            + "' from mod " + mod.id, e);
+                }
+            }
+        }
     }
 
     /**
@@ -238,14 +337,15 @@ public class Mods {
     }
 
     /**
-     * Calls {@link Mod#init()} on every mod in load order. And build
-     * the mapping from classloader to mod.
+     * Calls {@link Mod#init()} on every mod in load order, builds the classloader map,
+     * and initializes all declared {@link LanguageAdapter}s.
      */
     public void init() {
         if (state != State.Read)
             return;
         eachMod(Mod::init);
         eachMod(m -> clMap.put(m.container.getClassLoader(), m));
+        initLanguageAdapters();
         state = State.Initialised;
     }
 
