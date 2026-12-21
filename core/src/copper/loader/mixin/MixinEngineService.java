@@ -1,6 +1,5 @@
 package copper.loader.mixin;
 
-import copper.loader.util.*;
 import org.objectweb.asm.tree.*;
 import org.spongepowered.asm.launch.platform.container.*;
 import org.spongepowered.asm.logging.*;
@@ -10,15 +9,13 @@ import org.spongepowered.asm.service.*;
 import org.spongepowered.asm.util.*;
 import java.io.*;
 import java.net.*;
-import java.nio.charset.*;
 import java.util.*;
 
 /**
  * Mixin service provider that integrates Copper into the SpongePowered Mixin framework.
  *
  * <p>Implements {@link IClassProvider}, {@link IClassBytecodeProvider}, and
- * {@link ITransformerProvider} to serve scoped bytecode and mixin configs
- * from in-memory {@code copper://} URIs through a single global Mixin engine.</p>
+ * {@link ITransformerProvider} to serve scoped bytecode through a single global Mixin engine.</p>
  */
 @SuppressWarnings("deprecation")
 public class MixinEngineService extends MixinServiceAbstract implements ITransformerProvider, IClassProvider, IClassBytecodeProvider {
@@ -84,20 +81,8 @@ public class MixinEngineService extends MixinServiceAbstract implements ITransfo
         return new ContainerHandleVirtual("Copper");
     }
 
-    /**
-     * Serves resources. Mixin configs stored in {@link MixinEngine#configs} are accessible
-     * via {@code copper://<target>/<source>.json} URIs. All other resources are fetched from the classpath.
-     */
     @Override
     public InputStream getResourceAsStream(String name) {
-        if (name.startsWith("copper://") && name.endsWith(".json")) {
-            String id = name.substring(9, name.length() - 5);
-            String cfg = MixinEngine.configs.get(id);
-            if (cfg != null)
-                return new ByteArrayInputStream(cfg.getBytes(StandardCharsets.UTF_8));
-            Log.warn("mixin", "failed to get config, id: " + id);
-            return null;
-        }
         return MixinEngine.class.getClassLoader().getResourceAsStream(name);
     }
 

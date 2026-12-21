@@ -29,7 +29,7 @@ import java.util.Set;
  * state ({@link Loader#game}, {@link Game#version}, {@link Game#variant}, or {@link Loader#version})
  * has not yet been initialized.</p>
  */
-public class CopperTokenProvider implements IEnvironmentTokenProvider {
+public class MixinTokenProvider implements IEnvironmentTokenProvider {
     @Override
     public int getPriority() {
         return DEFAULT_PRIORITY;

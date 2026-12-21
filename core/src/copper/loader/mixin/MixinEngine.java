@@ -3,7 +3,6 @@ package copper.loader.mixin;
 import copper.loader.util.*;
 import org.spongepowered.asm.launch.*;
 import org.spongepowered.asm.mixin.*;
-import org.spongepowered.asm.mixin.extensibility.*;
 import org.spongepowered.asm.mixin.transformer.*;
 import org.spongepowered.asm.service.*;
 import org.spongepowered.asm.util.*;
@@ -18,20 +17,6 @@ import java.util.concurrent.*;
  * for common dependencies.</p>
  */
 public class MixinEngine {
-    /**
-     * Pairs a mixin configuration JSON string with the source scope that provides it.
-     */
-    public static final class ConfigEntry {
-        public final IMixinScope source;
-        public final String config;
-
-        public ConfigEntry(IMixinScope source, String config) {
-            this.source = source;
-            this.config = config;
-        }
-    }
-
-    static Map<String, String> configs = new ConcurrentHashMap<>();
     static Map<String, Object> properties = new ConcurrentHashMap<>();
     static IMixinTransformer transformer;
     static IConsumer<MixinEnvironment.Phase> phaseConsumer;
@@ -68,7 +53,7 @@ public class MixinEngine {
             MixinBootstrap.init();
             phaseConsumer.accept(MixinEnvironment.Phase.INIT);
             phaseConsumer.accept(MixinEnvironment.Phase.DEFAULT);
-            MixinEnvironment.getCurrentEnvironment().registerTokenProviderClass(CopperTokenProvider.class.getName());
+            MixinEnvironment.getCurrentEnvironment().registerTokenProviderClass(MixinTokenProvider.class.getName());
             for (String flag : pendingFlags)
                 applyFlag(flag);
             pendingFlags.clear();
@@ -76,7 +61,7 @@ public class MixinEngine {
         }
     }
 
-    public void registerScope(IMixinScope targetScope, Collection<ConfigEntry> mixinConfigs) {
+    public void registerScope(IMixinScope targetScope, Collection<MixinConfigEntry> mixinConfigs) {
         synchronized (transformerLock) {
             ensureBootstrapped();
             registeredScopes.add(targetScope);
@@ -85,30 +70,10 @@ public class MixinEngine {
             targetScopes.add(targetScope);
             IMixinScope prev = MixinScope.push(targetScope);
             try {
-                String targetName = targetScope.getName() != null ? targetScope.getName() : "unknown";
-                for (ConfigEntry entry : mixinConfigs) {
+                for (MixinConfigEntry entry : mixinConfigs) {
                     if (entry.source != null)
                         registeredScopes.add(entry.source);
-                    final String sourceId = entry.source != null && entry.source.getName() != null
-                            ? entry.source.getName() : "unknown";
-                    String key = targetName.replace(':', '-') + "/" + sourceId.replace(':', '-');
-                    configs.put(key, entry.config);
-                    try {
-                        IMixinConfigSource source = new IMixinConfigSource() {
-                            @Override
-                            public String getId() {
-                                return sourceId;
-                            }
-
-                            @Override
-                            public String getDescription() {
-                                return sourceId;
-                            }
-                        };
-                        Mixins.addConfiguration("copper://" + key + ".json", source, targetScope);
-                    } finally {
-                        configs.remove(key);
-                    }
+                    Mixins.addConfiguration(entry, targetScope);
                 }
             } finally {
                 MixinScope.pop(prev);

@@ -51,9 +51,9 @@ public class MixinContainer extends Container {
         loader = new ContainerClassLoader();
         mixinScope = new ContainerScope(this);
         if (!mixins.isEmpty()) {
-            List<MixinEngine.ConfigEntry> entries = new ArrayList<>(mixins.size());
+            List<MixinConfigEntry> entries = new ArrayList<>(mixins.size());
             for (MixinInfo info : mixins)
-                entries.add(new MixinEngine.ConfigEntry(ContainerScope.of(info.container), info.config));
+                entries.add(new MixinConfigEntry(ContainerScope.of(info.container), info.config));
             MixinEngine.getInstance().registerScope(mixinScope, entries);
         }
         super.init();
