@@ -1,8 +1,6 @@
 package copper.loader.mixin;
 
-import copper.loader.container.*;
 import copper.loader.util.*;
-import org.objectweb.asm.*;
 import org.objectweb.asm.tree.*;
 import org.spongepowered.asm.launch.platform.container.*;
 import org.spongepowered.asm.logging.*;
@@ -16,11 +14,10 @@ import java.nio.charset.*;
 import java.util.*;
 
 /**
- * Mixin service provider that integrates Copper's container system into the
- * SpongePowered Mixin framework.
+ * Mixin service provider that integrates Copper into the SpongePowered Mixin framework.
  *
  * <p>Implements {@link IClassProvider}, {@link IClassBytecodeProvider}, and
- * {@link ITransformerProvider} to serve container-scoped bytecode and mixin configs
+ * {@link ITransformerProvider} to serve scoped bytecode and mixin configs
  * from in-memory {@code copper://} URIs through a single global Mixin engine.</p>
  */
 @SuppressWarnings("deprecation")
@@ -58,11 +55,6 @@ public class MixinEngineService extends MixinServiceAbstract implements ITransfo
     @Override
     public IMixinAuditTrail getAuditTrail() {
         return null;
-    }
-
-    @Override
-    public String getScopeName(Object scope) {
-        return scope instanceof Container c ? c.id : null;
     }
 
     @Override
@@ -120,31 +112,15 @@ public class MixinEngineService extends MixinServiceAbstract implements ITransfo
     }
 
     @Override
-    public ScopedClassNode getScopedClassNode(String name, Object fromScope, boolean runTransformers, int readerFlags) throws ClassNotFoundException {
-        Container scope = (Container) (fromScope != null ? fromScope : MixinScope.get());
-        Container.AccessibleBytecode resolved = scope != null ? resolveBytecode(scope, name) : null;
-        if (resolved == null || resolved.bytecode == null)
-            throw new ClassNotFoundException(name);
-        ClassReader reader = new ClassReader(resolved.bytecode);
-        ClassNode node = new ClassNode();
-        reader.accept(node, readerFlags);
-        return new ScopedClassNode(node, resolved.container);
-    }
-
-    private static Container.AccessibleBytecode resolveBytecode(Container scope, String name) {
-        if (name.startsWith("/"))
-            name = name.substring(1);
-        name = name.replace('/', '.');
-
-        byte[] own = scope.getOwnBytecode(name, false);
-        if (own != null)
-            return new Container.AccessibleBytecode(scope, own);
-        return scope.getAccessibleBytecode(name, false);
-    }
-
-    @Override
     public ClassNode getClassNode(String name, boolean runTransformers, int readerFlags) throws ClassNotFoundException {
-        return getScopedClassNode(name, MixinScope.get(), runTransformers, readerFlags).node;
+        IMixinScope scope = MixinScope.get();
+        if (scope == null)
+            throw new ClassNotFoundException(name);
+        try {
+            return getScopedClassNode(name, scope, runTransformers, readerFlags).node;
+        } catch (IOException e) {
+            throw new ClassNotFoundException(name, e);
+        }
     }
 
     @Override
@@ -162,18 +138,16 @@ public class MixinEngineService extends MixinServiceAbstract implements ITransfo
         try {
             return Class.forName(name, initialize, MixinEngine.class.getClassLoader());
         } catch (ClassNotFoundException e) {
-            // a mixin's target class belongs to a container, not to the engine's own classpath;
+            // a mixin's target class belongs to a scope, not to the engine's own classpath;
             // the hot swap agent needs it to redefine the target when a mixin is reloaded
-            Container active = (Container) MixinScope.get();
+            IMixinScope active = MixinScope.get();
             if (active != null) {
-                Class<?> clazz = active.loadOwnClass(name);
-                if (clazz == null)
-                    clazz = active.getAccessibleClass(name);
+                Class<?> clazz = active.findClass(name);
                 if (clazz != null)
                     return clazz;
             } else {
-                for (MixinContainer c : MixinEngine.registeredContainers) {
-                    Class<?> clazz = c.loadOwnClass(name);
+                for (IMixinScope scope : MixinEngine.registeredScopes) {
+                    Class<?> clazz = scope.findOwnClass(name);
                     if (clazz != null)
                         return clazz;
                 }

@@ -1,7 +1,5 @@
 package copper.loader.mixin;
 
-import copper.loader.container.*;
-import copper.loader.container.info.*;
 import copper.loader.util.*;
 import org.spongepowered.asm.launch.*;
 import org.spongepowered.asm.mixin.*;
@@ -15,17 +13,31 @@ import java.util.concurrent.*;
 /**
  * Global singleton mixin engine wrapping the SpongePowered Mixin framework.
  *
- * <p>A single engine instance serves all {@link MixinContainer}s, isolating mixin configs,
- * coprocessors, and {@link ClassInfo} caches by container scope while sharing parsed
- * metadata for common dependencies.</p>
+ * <p>A single engine instance serves all {@link IMixinScope}s, isolating mixin configs,
+ * coprocessors, and {@link ClassInfo} caches by scope while sharing parsed metadata
+ * for common dependencies.</p>
  */
 public class MixinEngine {
+    /**
+     * Pairs a mixin configuration JSON string with the source scope that provides it.
+     */
+    public static final class ConfigEntry {
+        public final IMixinScope source;
+        public final String config;
+
+        public ConfigEntry(IMixinScope source, String config) {
+            this.source = source;
+            this.config = config;
+        }
+    }
+
     static Map<String, String> configs = new ConcurrentHashMap<>();
     static Map<String, Object> properties = new ConcurrentHashMap<>();
     static IMixinTransformer transformer;
     static IConsumer<MixinEnvironment.Phase> phaseConsumer;
     static final Object transformerLock = new Object();
-    static Set<MixinContainer> registeredContainers = ConcurrentHashMap.newKeySet();
+    static Set<IMixinScope> registeredScopes = ConcurrentHashMap.newKeySet();
+    static Set<IMixinScope> targetScopes = ConcurrentHashMap.newKeySet();
     static volatile boolean started = false;
 
     private static Set<String> pendingFlags = ConcurrentHashMap.newKeySet();
@@ -37,8 +49,14 @@ public class MixinEngine {
         return instance;
     }
 
-    public boolean isRegistered(MixinContainer container) {
-        return container != null && registeredContainers.contains(container);
+    /** Returns whether {@code scope} participates in the mixin engine (as a target or mixin source). */
+    public boolean isRegistered(IMixinScope scope) {
+        return scope != null && registeredScopes.contains(scope);
+    }
+
+    /** Returns whether {@code scope} has at least one mixin configuration targeting it. */
+    public boolean hasMixins(IMixinScope scope) {
+        return scope != null && targetScopes.contains(scope);
     }
 
     private void ensureBootstrapped() {
@@ -58,19 +76,24 @@ public class MixinEngine {
         }
     }
 
-    public void registerContainer(MixinContainer container) {
+    public void registerScope(IMixinScope targetScope, Collection<ConfigEntry> mixinConfigs) {
         synchronized (transformerLock) {
             ensureBootstrapped();
-            registeredContainers.add(container);
-            Object prev = MixinScope.push(container);
+            registeredScopes.add(targetScope);
+            if (mixinConfigs == null || mixinConfigs.isEmpty())
+                return;
+            targetScopes.add(targetScope);
+            IMixinScope prev = MixinScope.push(targetScope);
             try {
-                for (MixinInfo info : container.mixins) {
-                    if (info.container instanceof MixinContainer source)
-                        registeredContainers.add(source);
-                    String key = container.id.replace(':', '-') + "/" + info.container.id.replace(':', '-');
-                    configs.put(key, info.config);
+                String targetName = targetScope.getName() != null ? targetScope.getName() : "unknown";
+                for (ConfigEntry entry : mixinConfigs) {
+                    if (entry.source != null)
+                        registeredScopes.add(entry.source);
+                    final String sourceId = entry.source != null && entry.source.getName() != null
+                            ? entry.source.getName() : "unknown";
+                    String key = targetName.replace(':', '-') + "/" + sourceId.replace(':', '-');
+                    configs.put(key, entry.config);
                     try {
-                        final String sourceId = info.container.id;
                         IMixinConfigSource source = new IMixinConfigSource() {
                             @Override
                             public String getId() {
@@ -82,7 +105,7 @@ public class MixinEngine {
                                 return sourceId;
                             }
                         };
-                        Mixins.addConfiguration("copper://" + key + ".json", source, container);
+                        Mixins.addConfiguration("copper://" + key + ".json", source, targetScope);
                     } finally {
                         configs.remove(key);
                     }
@@ -93,13 +116,14 @@ public class MixinEngine {
         }
     }
 
-    public byte[] transform(MixinContainer container, String name, byte[] code) {
+    public byte[] transform(IMixinScope scope, String name, byte[] code) {
         if (transformer == null) {
-            Log.warn("mixin:" + container.id, "try to transform class when transformer is not available: " + name);
+            Log.warn("mixin:" + (scope != null ? scope.getName() : "unknown"),
+                    "try to transform class when transformer is not available: " + name);
             return null;
         }
         synchronized (transformerLock) {
-            Object prev = MixinScope.push(container);
+            IMixinScope prev = MixinScope.push(scope);
             try {
                 byte[] transformed = transformer.transformClassBytes(name, name, code);
                 return transformed == code ? null : transformed;
@@ -112,11 +136,9 @@ public class MixinEngine {
     public void audit() {
         synchronized (transformerLock) {
             ensureBootstrapped();
-            for (MixinContainer container : registeredContainers) {
-                if (container.mixins == null || container.mixins.isEmpty())
-                    continue;
-                Log.info("mixin", "Auditing mixins for container: " + container.id);
-                Object prev = MixinScope.push(container);
+            for (IMixinScope scope : targetScopes) {
+                Log.info("mixin", "Auditing mixins for container: " + scope.getName());
+                IMixinScope prev = MixinScope.push(scope);
                 try {
                     MixinEnvironment.getCurrentEnvironment().audit();
                 } finally {

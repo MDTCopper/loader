@@ -90,12 +90,12 @@ public class MixinAgent {
                 register(instrumentation, target, false, true);
         }
 
-        if (!processed.contains("mindustry") && engine.isRegistered(Loader.game.container))
+        if (!processed.contains("mindustry") && engine.isRegistered(Loader.game.container.getMixinScope()))
             register(instrumentation, Loader.game.container, false, false);
         Loader.mods.eachMod(m -> {
             if (processed.contains(m.id))
                 return;
-            if (engine.isRegistered(m.container))
+            if (engine.isRegistered(m.container.getMixinScope()))
                 register(instrumentation, m.container, false, false);
         });
 
@@ -132,7 +132,7 @@ public class MixinAgent {
      */
     public static void register(Instrumentation instrumentation, MixinContainer container, boolean allowRedefine, boolean allowRemixin) {
         ClassLoader cl = container.getClassLoader();
-        if (!MixinEngine.getInstance().isRegistered(container) || cl == null)
+        if (!MixinEngine.getInstance().isRegistered(container.getMixinScope()) || cl == null)
             return;
         policies.put(cl, new AgentPolicy(container, allowRedefine, allowRemixin));
         try {
@@ -147,7 +147,7 @@ public class MixinAgent {
                     if (policy != null) {
                         if (!policy.allowRedefine)
                             return policy.container.getOwnBytecode(className.replace('/', '.'));
-                        Object prev = MixinScope.push(policy.container);
+                        IMixinScope prev = MixinScope.push(policy.container.getMixinScope());
                         try {
                             return target.transform(loader, className, classBeingRedefined, protectionDomain, classfileBuffer);
                         } finally {
@@ -172,7 +172,7 @@ public class MixinAgent {
                             if (!p.allowRemixin)
                                 continue;
                             p.container.clearTransformedBytecodes();
-                            Object prev = MixinScope.push(p.container);
+                            IMixinScope prev = MixinScope.push(p.container.getMixinScope());
                             try {
                                 byte[] res = target.transform(loader, className, classBeingRedefined, protectionDomain, classfileBuffer);
                                 if (res == org.spongepowered.tools.agent.MixinAgent.ERROR_BYTECODE
@@ -245,7 +245,7 @@ public class MixinAgent {
             }
 
             if (container != null) {
-                return MixinEngine.getInstance().isRegistered(container) ? classfileBuffer :
+                return MixinEngine.getInstance().isRegistered(container.getMixinScope()) ? classfileBuffer :
                         container.getOwnBytecode(className.replace('/', '.'));
             }
 

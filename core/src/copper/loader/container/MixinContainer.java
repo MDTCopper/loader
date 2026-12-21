@@ -5,6 +5,7 @@ import copper.loader.container.info.*;
 import copper.loader.mixin.*;
 import copper.loader.util.*;
 import org.objectweb.asm.*;
+import org.spongepowered.asm.service.*;
 import java.net.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -30,6 +31,7 @@ public class MixinContainer extends Container {
     public List<MixinInfo> mixins;
 
     protected ContainerClassLoader loader;
+    protected IMixinScope mixinScope;
     /** Must stay concurrent: the redefine path clears it while class loading reads it on other threads. */
     protected Map<String, byte[]> transformedBytecodes;
     private final Object cacheLock = new Object();
@@ -47,9 +49,19 @@ public class MixinContainer extends Container {
     @Override
     public void init() {
         loader = new ContainerClassLoader();
-        if (!mixins.isEmpty())
-            MixinEngine.getInstance().registerContainer(this);
+        mixinScope = new ContainerScope(this);
+        if (!mixins.isEmpty()) {
+            List<MixinEngine.ConfigEntry> entries = new ArrayList<>(mixins.size());
+            for (MixinInfo info : mixins)
+                entries.add(new MixinEngine.ConfigEntry(ContainerScope.of(info.container), info.config));
+            MixinEngine.getInstance().registerScope(mixinScope, entries);
+        }
         super.init();
+    }
+
+    /** Returns the {@link IMixinScope} wrapper created for this container during {@link #init()}. */
+    public IMixinScope getMixinScope() {
+        return mixinScope;
     }
 
     @Override
@@ -116,14 +128,14 @@ public class MixinContainer extends Container {
             return code;
         long gen = cacheGeneration.get();
         code = super.getOwnBytecode(name, false);
-        if (!transform || !MixinEngine.getInstance().isRegistered(this))
+        if (!transform || mixinScope == null || !MixinEngine.getInstance().hasMixins(mixinScope))
             return code;
         // Normal classes and normal inner classes have non-null raw bytecode and always proceed to MixinEngine.
         // Only Mixin-synthesized classes (Args$*, mixin inner/anonymous classes) can be generated from null,
         // and their names always contain '$'; skip the global engine lock for all other missing classes.
         if (code == null && name.indexOf('$') < 0)
             return null;
-        byte[] transformed = MixinEngine.getInstance().transform(this, name, code);
+        byte[] transformed = MixinEngine.getInstance().transform(mixinScope, name, code);
         if (transformed == null)
             return code;
         synchronized (cacheLock) {
@@ -329,6 +341,62 @@ public class MixinContainer extends Container {
             if (url == null)
                 return Collections.emptyEnumeration();
             return Collections.enumeration(List.of(url));
+        }
+    }
+
+    /**
+     * Private {@link IMixinScope} wrapper over a {@link Container}, keeping {@link Container}'s
+     * public API free of Mixin-specific methods. Equality is defined by underlying container identity
+     * so cache keys deduplicate across wrappers for the same container.
+     */
+    private static final class ContainerScope implements IMixinScope {
+        private final Container container;
+
+        ContainerScope(Container container) {
+            this.container = container;
+        }
+
+        static IMixinScope of(Container container) {
+            if (container instanceof MixinContainer mc && mc.mixinScope != null)
+                return mc.mixinScope;
+            return new ContainerScope(container);
+        }
+
+        @Override
+        public String getName() {
+            return container.id;
+        }
+
+        @Override
+        public ScopedBytecode resolveBytecode(String name) {
+            byte[] own = container.getOwnBytecode(name, false);
+            if (own != null)
+                return new ScopedBytecode(own, this);
+            AccessibleBytecode resolved = container.getAccessibleBytecode(name, false);
+            if (resolved == null || resolved.bytecode == null)
+                return null;
+            return new ScopedBytecode(resolved.bytecode, of(resolved.container));
+        }
+
+        @Override
+        public Class<?> findClass(String name) {
+            Class<?> clazz = container.loadOwnClass(name);
+            return clazz != null ? clazz : container.getAccessibleClass(name);
+        }
+
+        @Override
+        public Class<?> findOwnClass(String name) {
+            return container.loadOwnClass(name);
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof ContainerScope other && this.container == other.container;
+        }
+
+        @Override
+        public int hashCode() {
+            return System.identityHashCode(container);
         }
     }
 }
