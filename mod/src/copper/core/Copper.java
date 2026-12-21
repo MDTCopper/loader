@@ -7,7 +7,6 @@ import arc.util.serialization.*;
 import copper.core.mod.*;
 import copper.core.util.*;
 import copper.loader.*;
-import copper.loader.func.*;
 import copper.loader.mod.*;
 import mindustry.Vars;
 import java.util.*;
@@ -86,26 +85,6 @@ public class Copper {
     /** Returns a file inside the mod's {@code assets} folder. */
     public static Fi getModAsset(Class<? extends CopperMod> clazz, String path) {
         return getModFile(clazz, "assets/" + path);
-    }
-
-    /** Returns whether any loaded mod declares an entrypoint under {@code key}. */
-    public static boolean hasEntrypoints(String key) {
-        return Loader.mods.hasEntrypoints(key);
-    }
-
-    /** Returns all entrypoint containers declared under {@code key} in mod load order. */
-    public static <T> List<EntrypointContainer<T>> getEntrypointContainers(String key, Class<T> type) {
-        return Loader.mods.getEntrypointContainers(key, type);
-    }
-
-    /** Returns all instantiated entrypoints declared under {@code key} in mod load order. */
-    public static <T> List<T> getEntrypoints(String key, Class<T> type) {
-        return Loader.mods.getEntrypoints(key, type);
-    }
-
-    /** Invokes {@code invoker} for every entrypoint declared under {@code key} in mod load order. */
-    public static <T> void invokeEntrypoints(String key, Class<T> type, Cons<T> invoker) {
-        Loader.mods.invokeEntrypoints(key, type, invoker);
     }
 
     /** Creates a {@link Settings} instance backed by a Copper mod's data directory. */
