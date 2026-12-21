@@ -4,6 +4,7 @@ import arc.scene.ui.layout.*;
 import arc.struct.*;
 import copper.core.ui.*;
 import mindustry.ui.dialogs.*;
+import com.llamalad7.mixinextras.injector.wrapoperation.*;
 import org.spongepowered.asm.mixin.*;
 import org.spongepowered.asm.mixin.injection.*;
 import org.spongepowered.asm.mixin.injection.callback.*;
@@ -33,19 +34,20 @@ public abstract class CSettingsMenuDialog {
         rebuildingMenu = true;
     }
 
-    @Redirect(method = "rebuildMenu", at = @At(value = "INVOKE", target = "Ljava/util/Iterator;hasNext()Z"))
-    private boolean cLimitBuiltCategory(Iterator<?> iterator) {
+    @WrapOperation(method = "rebuildMenu", at = @At(value = "INVOKE", target = "Ljava/util/Iterator;hasNext()Z"))
+    private boolean cLimitBuiltCategory(Iterator<?> iterator, Operation<Boolean> original) {
         if (rebuildingMenu) {
             rebuildingMenu = false;
-            return true;
+            return original.call(iterator);
         }
         return false;
     }
 
-    @Redirect(method = "visible", at = @At(value = "INVOKE", target = "Larc/struct/Seq;get(I)Ljava/lang/Object;"))
-    private Object cToggleModSettings(Seq<Table> list, int index) {
-        if (list.get(index) instanceof ModSettingsCategory.SettingsTable)
+    @WrapOperation(method = "visible", at = @At(value = "INVOKE", target = "Larc/struct/Seq;get(I)Ljava/lang/Object;"))
+    private Object cToggleModSettings(Seq<Table> list, int index, Operation<Object> original) {
+        Object result = original.call(list, index);
+        if (result instanceof ModSettingsCategory.SettingsTable)
             category.show();
-        return list.get(index);
+        return result;
     }
 }

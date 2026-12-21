@@ -66,6 +66,18 @@ public class MixinEngineService extends MixinServiceAbstract implements ITransfo
     }
 
     @Override
+    public String getSideName() {
+        var game = copper.loader.Loader.game;
+        return game != null && game.variant != null ? game.variant.sideName : "unknown";
+    }
+
+    @Override
+    public Set<String> getActiveSides() {
+        var game = copper.loader.Loader.game;
+        return game != null && game.variant != null ? game.variant.activeSides : Collections.emptySet();
+    }
+
+    @Override
     protected ILogger createLogger(String name) {
         return new MixinEngineLogger(name);
     }

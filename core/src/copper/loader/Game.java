@@ -87,16 +87,22 @@ public class Game {
 
     /** Known game platform variants, each identified by its main class name. */
     public enum Variant {
-        Desktop("mindustry.desktop.DesktopLauncher"),
-        Server("mindustry.server.ServerLauncher"),
-        Unknown("")
+        Desktop("mindustry.desktop.DesktopLauncher", "client", Set.of("client")),
+        Server("mindustry.server.ServerLauncher", "server", Set.of("server")),
+        Unknown("", "unknown", Collections.emptySet())
         ;
 
         /** The fully qualified main class name for this variant. */
         public final String mainClass;
+        /** The Mixin primary side name for this variant. */
+        public final String sideName;
+        /** The set of active Mixin side keys for this variant. */
+        public final Set<String> activeSides;
 
-        Variant(String mainClass) {
+        Variant(String mainClass, String sideName, Set<String> activeSides) {
             this.mainClass = mainClass;
+            this.sideName = sideName;
+            this.activeSides = activeSides;
         }
     }
 }

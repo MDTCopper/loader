@@ -5,6 +5,7 @@ import copper.loader.container.info.*;
 import copper.loader.util.*;
 import org.spongepowered.asm.launch.*;
 import org.spongepowered.asm.mixin.*;
+import org.spongepowered.asm.mixin.extensibility.*;
 import org.spongepowered.asm.mixin.transformer.*;
 import org.spongepowered.asm.service.*;
 import org.spongepowered.asm.util.*;
@@ -49,6 +50,7 @@ public class MixinEngine {
             MixinBootstrap.init();
             phaseConsumer.accept(MixinEnvironment.Phase.INIT);
             phaseConsumer.accept(MixinEnvironment.Phase.DEFAULT);
+            MixinEnvironment.getCurrentEnvironment().registerTokenProviderClass(CopperTokenProvider.class.getName());
             for (String flag : pendingFlags)
                 applyFlag(flag);
             pendingFlags.clear();
@@ -68,7 +70,19 @@ public class MixinEngine {
                     String key = container.id.replace(':', '-') + "/" + info.container.id.replace(':', '-');
                     configs.put(key, info.config);
                     try {
-                        Mixins.addConfiguration("copper://" + key + ".json", container);
+                        final String sourceId = info.container.id;
+                        IMixinConfigSource source = new IMixinConfigSource() {
+                            @Override
+                            public String getId() {
+                                return sourceId;
+                            }
+
+                            @Override
+                            public String getDescription() {
+                                return sourceId;
+                            }
+                        };
+                        Mixins.addConfiguration("copper://" + key + ".json", source, container);
                     } finally {
                         configs.remove(key);
                     }

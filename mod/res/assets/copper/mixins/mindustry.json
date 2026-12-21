@@ -1,28 +1,30 @@
 {
   "version": 1,
   "config": {
-    "required": true,
-    "minVersion": "0.8",
     "package": "copper.core.patch.impl",
     "mixins": {
-      "*": [
-        "CMods",
-        "COS",
-        "CVars",
-        "CBeControl",
-        "CVersion",
-        "CServerLauncher",
-        "CSettingsCategory",
-        "CSettingsMenuDialog"
-      ],
-      "<27179 || <159": "CNetBackport",
-      ">=27179 || >=159": "CNet",
-      "<25295 || <147": [
-        "CScriptsBackport",
-        "ICScriptsAccessor",
-        "CScriptModuleProviderBackport"
-      ],
-      ">=25295 || >=147": "CCrashHandler"
+      "common": {
+        "*": [
+          "CMods",
+          "COS",
+          "CVars",
+          "CBeControl",
+          "CVersion",
+          "CSettingsCategory",
+          "CSettingsMenuDialog"
+        ],
+        "<27179 || <159": "CNetBackport",
+        ">=27179 || >=159": "CNet",
+        "<25295 || <147": [
+          "CScriptsBackport",
+          "ICScriptsAccessor",
+          "CScriptModuleProviderBackport"
+        ],
+        ">=25295 || >=147": "CCrashHandler"
+      },
+      "server": [
+        "CServerLauncher"
+      ]
     }
   }
 }

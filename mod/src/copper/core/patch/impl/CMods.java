@@ -11,6 +11,7 @@ import mindustry.Vars;
 import mindustry.core.*;
 import mindustry.mod.Mod;
 import mindustry.mod.Mods;
+import com.llamalad7.mixinextras.injector.wrapoperation.*;
 import org.spongepowered.asm.mixin.*;
 import org.spongepowered.asm.mixin.injection.*;
 import org.spongepowered.asm.mixin.injection.callback.*;
@@ -114,16 +115,12 @@ public abstract class CMods {
      * Copper-managed mods use the Copper container classloader instead, so their
      * dependencies and mixins work; anything else falls back to the vanilla path.
      */
-    @Redirect(method = "loadMod(Larc/files/Fi;ZZ)Lmindustry/mod/Mods$LoadedMod;", at = @At(value = "INVOKE", target = "Lmindustry/core/Platform;loadJar(Larc/files/Fi;Ljava/lang/ClassLoader;)Ljava/lang/ClassLoader;"))
-    private ClassLoader cLoadMdtModJar(Platform platform, Fi jar, ClassLoader loader) {
+    @WrapOperation(method = "loadMod(Larc/files/Fi;ZZ)Lmindustry/mod/Mods$LoadedMod;", at = @At(value = "INVOKE", target = "Lmindustry/core/Platform;loadJar(Larc/files/Fi;Ljava/lang/ClassLoader;)Ljava/lang/ClassLoader;"))
+    private ClassLoader cLoadMdtModJar(Platform platform, Fi jar, ClassLoader loader, Operation<ClassLoader> original) {
         copper.loader.mod.Mod mod = Loader.mods.getModByFile(jar.file());
         if (mod instanceof MindustryMod && !mod.main.isEmpty())
             return mod.container.getClassLoader();
-        try {
-            return platform.loadJar(jar, loader);
-        } catch (Throwable e) {
-            throw new ArcRuntimeException(e);
-        }
+        return original.call(platform, jar, loader);
     }
 
     @Shadow
