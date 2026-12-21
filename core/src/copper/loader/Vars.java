@@ -24,6 +24,8 @@ public class Vars {
     public boolean writeFileLog = true;
     /** When non {@code null}, uses it as the main class of the game (e.g., {@code com.example.MyClass}). */
     public String customGameMainClass = null;
+    /** When {@code true}, audits all registered mixins on startup and exits. */
+    public boolean mixinAudit = false;
 
     /** Whether {@link #init()} has already run. */
     private boolean inited = false;

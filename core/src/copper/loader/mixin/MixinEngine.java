@@ -109,6 +109,23 @@ public class MixinEngine {
         }
     }
 
+    public void audit() {
+        synchronized (transformerLock) {
+            ensureBootstrapped();
+            for (MixinContainer container : registeredContainers) {
+                if (container.mixins == null || container.mixins.isEmpty())
+                    continue;
+                Log.info("mixin", "Auditing mixins for container: " + container.id);
+                Object prev = MixinScope.push(container);
+                try {
+                    MixinEnvironment.getCurrentEnvironment().audit();
+                } finally {
+                    MixinScope.pop(prev);
+                }
+            }
+        }
+    }
+
     public void setFlag(String flag) {
         // Validate eagerly so an invalid flag cannot abort bootstrap midway.
         MixinEnvironment.Option.valueOf(flag);

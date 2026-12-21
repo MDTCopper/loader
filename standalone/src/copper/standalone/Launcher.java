@@ -29,6 +29,7 @@ public class Launcher {
             parser.addFlag("v", "version", "Display loader version then exit", Launcher::displayVersion);
             parser.addFlag(null, "vanilla", "Load the vanilla game", () -> Loader.vars.vanillaMode = true);
             parser.addFlag(null, "init", "Create data folders then exit");
+            parser.addFlag(null, "mixin-audit", "Audit all registered mixins then exit", () -> Loader.vars.mixinAudit = true);
             parser.addOption(null, "mixin-flag", "Add global mixin flag", "flag1,flag2,...");
             parser.addOption(null, "mod-debug-classpath", "Classpath of the mod to debug", "classpath");
             parser.addOption(null, "mod-debug-jar", "Jar path of the mod to debug", "path");
@@ -53,6 +54,13 @@ public class Launcher {
             setupDebug(parser);
 
             Loader.launch();
+
+            if (Loader.vars.mixinAudit) {
+                Log.info("Running mixin audit...");
+                MixinEngine.getInstance().audit();
+                Log.info("Mixin audit passed.");
+                System.exit(0);
+            }
 
             if (MixinAgent.isAttached())
                 MixinAgent.launchDebug();
