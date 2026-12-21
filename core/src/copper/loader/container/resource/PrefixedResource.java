@@ -1,14 +1,14 @@
 package copper.loader.container.resource;
 
 /**
- * Wraps another {@link IResource} and prepends a fixed path prefix to every lookup.
+ * Wraps another {@link Resource} and prepends a fixed path prefix to every lookup.
  *
  * <p>For example, {@code new PrefixedResource(resource, "assets")} turns a read of
  * {@code "sprites/logo.png"} into {@code "assets/sprites/logo.png"}.</p>
  */
-public class PrefixedResource implements IResource {
+public class PrefixedResource implements Resource {
     /** The wrapped resource to read from. */
-    public IResource target;
+    public Resource target;
     /** The path prefix (always ends with {@code "/"}). */
     public String prefix;
 
@@ -16,7 +16,7 @@ public class PrefixedResource implements IResource {
      * @param target the wrapped resource
      * @param prefix the path prefix to prepend
      */
-    public PrefixedResource(IResource target, String prefix) {
+    public PrefixedResource(Resource target, String prefix) {
         if (!prefix.endsWith("/"))
             prefix += "/";
         this.target = target;

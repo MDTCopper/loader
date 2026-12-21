@@ -17,7 +17,7 @@
         ">=27179 || >=159": "CNet",
         "<25295 || <147": [
           "CScriptsBackport",
-          "ICScriptsAccessor",
+          "CScriptsAccessor",
           "CScriptModuleProviderBackport"
         ],
         ">=25295 || >=147": "CCrashHandler"

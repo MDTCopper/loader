@@ -17,7 +17,7 @@ import java.util.*;
  * {@code "access"} and {@code "options"} are passed through verbatim, and
  * {@code "package"} is optional when {@code "mixins"} is empty.</p>
  */
-public class MixinConfigReaderV1 implements IMixinConfigReader {
+public class MixinConfigReaderV1 implements MixinConfigReader {
     private static final Set<String> SIDE_KEYS = Set.of("common", "client", "server");
 
     /**
@@ -101,7 +101,7 @@ public class MixinConfigReaderV1 implements IMixinConfigReader {
         Jval out = Jval.newArray();
         for (var entry : map.entrySet()) {
             String ver = entry.getKey().trim();
-            IVersionFilter filter = version instanceof GameVersion ? VersionFilters.parseGame(ver) : VersionFilters.parseMod(ver);
+            VersionFilter filter = version instanceof GameVersion ? VersionFilters.parseGame(ver) : VersionFilters.parseMod(ver);
 
             if (filter.check(version)) {
                 Jval value = entry.getValue();

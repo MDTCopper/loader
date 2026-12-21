@@ -6,7 +6,7 @@ import java.io.*;
 /**
  * Reads resources from a directory on the filesystem.
  */
-public class FolderResource implements IResource {
+public class FolderResource implements Resource {
     /** The root folder. */
     public File folder;
 

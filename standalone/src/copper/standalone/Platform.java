@@ -8,18 +8,18 @@ import java.io.*;
 import java.util.*;
 
 /**
- * Standard standalone desktop host implementation of {@link IPlatform}.
+ * Standard standalone desktop host implementation of {@link copper.loader.Platform}.
  *
  * <p>Provides jar/folder-backed containers, core-mod extraction, and native library extraction.</p>
  */
-public class Platform implements IPlatform {
+public class Platform implements copper.loader.Platform {
     /** Path to the game jar files. */
     public static List<File> gameJars = new ArrayList<>();
     /** Game data directory (default: {@code .mindustry}). */
     public static File gameData;
 
-    /** Opens a directory or jar/zip file as an {@link IResource}. */
-    static IResource openResource(File file) throws IOException {
+    /** Opens a directory or jar/zip file as an {@link Resource}. */
+    static Resource openResource(File file) throws IOException {
         return file.isDirectory() ? new FolderResource(file) : new JarResource(file);
     }
 

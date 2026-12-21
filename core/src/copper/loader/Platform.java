@@ -10,7 +10,7 @@ import java.io.*;
  * implements this interface to provide host-specific behaviour such as library extraction,
  * game data location, and container construction.</p>
  */
-public interface IPlatform {
+public interface Platform {
     /**
      * Extracts a native library from an in-memory byte array to a temporary file.
      *

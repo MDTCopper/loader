@@ -6,9 +6,6 @@ sourceSets {
         java.srcDirs = ["src"]
         resources.srcDirs = ["res"]
     }
-    test {
-        java.srcDirs = ["test"]
-    }
 }
 
 dependencies {
@@ -20,7 +17,6 @@ dependencies {
 
     api "com.github.MDTCopper:Mixin:$mixinVersion"
 
-    testImplementation "junit:junit:4.13.2"
 }
 
 // The stamp the loader reads back at runtime. A snapshot keeps the declared version, because mod

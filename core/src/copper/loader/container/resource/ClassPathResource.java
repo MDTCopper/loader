@@ -5,7 +5,7 @@ import copper.loader.util.*;
 /**
  * Reads resources from a {@link ClassLoader}'s classpath.
  */
-public class ClassPathResource implements IResource {
+public class ClassPathResource implements Resource {
     public ClassLoader loader;
 
     /**

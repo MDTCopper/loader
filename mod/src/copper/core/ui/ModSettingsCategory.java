@@ -37,7 +37,7 @@ public class ModSettingsCategory extends SettingsMenuDialog.SettingsCategory {
         for (var cat : Vars.ui.settings.getCategories()) {
             if (cat instanceof ModSettingsCategory)
                 continue;
-            if (cat instanceof ICopperSettingsCategory ccat && ccat.getCopperDetectedLoadedMod() != null) {
+            if (cat instanceof CopperSettingsCategory ccat && ccat.getCopperDetectedLoadedMod() != null) {
                 var list = modMap.get(ccat.getCopperDetectedLoadedMod());
                 if (list == null) {
                     list = new Seq<>();

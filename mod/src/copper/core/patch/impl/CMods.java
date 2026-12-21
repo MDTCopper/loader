@@ -8,7 +8,7 @@ import copper.core.mod.*;
 import copper.loader.*;
 import copper.loader.mod.*;
 import mindustry.Vars;
-import mindustry.core.*;
+import mindustry.core.Platform;
 import mindustry.mod.Mod;
 import mindustry.mod.Mods;
 import com.llamalad7.mixinextras.injector.wrapoperation.*;

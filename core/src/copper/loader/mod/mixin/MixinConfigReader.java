@@ -13,7 +13,7 @@ import copper.loader.util.*;
  * or an array of class names. The reader evaluates all entries against the target
  * {@link Version} and merges matching mixins into a flat array.</p>
  */
-public interface IMixinConfigReader {
+public interface MixinConfigReader {
     /**
      * Reads and processes a mixin config for the given container.
      *

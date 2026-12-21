@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.*;
 import org.spongepowered.asm.mixin.injection.callback.*;
 
 @Mixin(SettingsMenuDialog.SettingsCategory.class)
-public abstract class CSettingsCategory implements ICopperSettingsCategory {
+public abstract class CSettingsCategory implements CopperSettingsCategory {
     @Unique
     private String modName;
 

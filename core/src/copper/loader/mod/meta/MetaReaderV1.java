@@ -8,7 +8,7 @@ import java.util.*;
 /**
  * V1 format reader for Copper mod metadata ({@code copper.mod.json} / {@code copper.mod.hjson}).
  */
-public class MetaReaderV1 implements IMetaReader {
+public class MetaReaderV1 implements MetaReader {
     /**
      * Validates that {@code id} is a legal Copper mod id ({@code author:modname}),
      * with exactly one colon, non-empty segments, no spaces/dots/hyphens/commas,
@@ -170,7 +170,7 @@ public class MetaReaderV1 implements IMetaReader {
         }
 
         if (meta.containsKey("mixins")) {
-            // Map target container id → mixin config path; the config file is read by IMixinConfigReader
+            // Map target container id → mixin config path; the config file is read by MixinConfigReader
             Jval.JsonMap mixins = meta.get("mixins").asObject();
             for (var entry : mixins.entrySet()) {
                 String id = entry.getKey();

@@ -13,7 +13,7 @@ import java.util.*;
  * <p>Architecture: a rule string is tokenized by {@link Lexer}, parsed into an
  * {@link Expr} AST by {@link Parser}, and evaluated against a {@link SemanticVersion}.</p>
  */
-public class SemanticVersionFilter implements IVersionFilter {
+public class SemanticVersionFilter implements VersionFilter {
     protected Expr root;
 
     protected SemanticVersionFilter() {}

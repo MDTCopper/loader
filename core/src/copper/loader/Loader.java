@@ -16,7 +16,7 @@ import java.nio.charset.*;
  * </ol>
  */
 public class Loader {
-    public static IPlatform platform;
+    public static Platform platform;
     /** Container representing the loader's own classes. */
     public static Container container;
     /**

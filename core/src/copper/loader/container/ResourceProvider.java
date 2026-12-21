@@ -4,11 +4,11 @@ import copper.loader.container.resource.*;
 import java.util.*;
 
 /**
- * Chains multiple {@link IResource} providers, returning data from the first one that succeeds.
+ * Chains multiple {@link Resource} providers, returning data from the first one that succeeds.
  */
 public class ResourceProvider {
     /** Ordered list of resource backends. */
-    public List<IResource> resources;
+    public List<Resource> resources;
 
     public ResourceProvider() {
         resources = new ArrayList<>();
@@ -23,7 +23,7 @@ public class ResourceProvider {
      */
     public byte[] get(String path) {
         path = normalize(path);
-        for (IResource resource : resources) {
+        for (Resource resource : resources) {
             try {
                 byte[] data = resource.read(path);
                 if (data != null)
@@ -38,7 +38,7 @@ public class ResourceProvider {
      */
     public boolean has(String path) {
         path = normalize(path);
-        for (IResource resource : resources) {
+        for (Resource resource : resources) {
             try {
                 if (resource.exists(path))
                     return true;

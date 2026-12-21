@@ -16,6 +16,6 @@ public abstract class CScriptModuleProviderBackport {
     @WrapOperation(method = "loadSource(Ljava/lang/String;Larc/files/Fi;Ljava/lang/Object;)Lrhino/module/provider/ModuleSource;",
         at = @At(value = "NEW", target = "Ljava/net/URI;"))
     private URI cInjectModNameToModuleUri(String uri, Operation<URI> original) throws URISyntaxException {
-        return original.call(((ICScriptsAccessor) this$0).getCurrentMod().name + "/" + uri + ".js");
+        return original.call(((CScriptsAccessor) this$0).getCurrentMod().name + "/" + uri + ".js");
     }
 }

@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.gen.*;
 @Internal
 @Pseudo
 @Mixin(targets = "mindustry.mod.Scripts")
-public interface ICScriptsAccessor {
+public interface CScriptsAccessor {
     @Accessor
     Mods.LoadedMod getCurrentMod();
 }

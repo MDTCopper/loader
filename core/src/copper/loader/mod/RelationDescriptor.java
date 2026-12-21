@@ -9,5 +9,5 @@ public class RelationDescriptor {
     /** Target mod id. */
     public String id;
     /** Version filter that must be satisfied. */
-    public IVersionFilter version;
+    public VersionFilter version;
 }

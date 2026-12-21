@@ -71,9 +71,11 @@ public class Mod {
     public Object instance;
 
     /**
-     * Package-private empty constructor for testing.
+     * Creates a mod by reading its jar/directory and parsing its meta file.
+     *
+     * @param baseFile the mod file (jar/zip or directory)
      */
-    Mod() {
+    Mod(File baseFile) {
         id = author = name = description = main = repo = "";
         mainAdapter = EntrypointDescriptor.DEFAULT_ADAPTER;
         extraMeta = "{}";
@@ -86,15 +88,6 @@ public class Mod {
         mixins = new ArrayList<>();
         exportRules = new ArrayList<>();
         importRules = new HashMap<>();
-    }
-
-    /**
-     * Creates a mod by reading its jar/directory and parsing its meta file.
-     *
-     * @param baseFile the mod file (jar/zip or directory)
-     */
-    Mod(File baseFile) {
-        this();
         try {
             file = baseFile;
             container = Loader.platform.createModContainer(file);
@@ -131,7 +124,7 @@ public class Mod {
      * Loads and parses the mod's meta file ({@code copper.mod.json} or {@code copper.mod.hjson}).
      *
      * <p>The meta file must have a {@code "version"} field and a {@code "meta"} object.
-     * The version number selects the appropriate {@link IMetaReader}.</p>
+     * The version number selects the appropriate {@link MetaReader}.</p>
      */
     protected void loadMeta(){
         try {

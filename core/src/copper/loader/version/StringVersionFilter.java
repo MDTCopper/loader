@@ -8,7 +8,7 @@ import java.util.*;
  * <p>Useful for exact-version matching or as a fallback when
  * the version string cannot be parsed as a semantic version expression.</p>
  */
-public class StringVersionFilter implements IVersionFilter {
+public class StringVersionFilter implements VersionFilter {
     /** List of accepted version strings. */
     public List<String> versions;
 

@@ -7,7 +7,7 @@ import java.util.zip.*;
 /**
  * Reads resources from a zip/jar file.
  */
-public class ZipResource implements IResource {
+public class ZipResource implements Resource {
     /** The opened zip file. */
     public ZipFile file;
 

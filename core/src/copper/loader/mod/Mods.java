@@ -37,14 +37,6 @@ public class Mods {
     }
 
     /**
-     * Package-private helper for unit tests to register synthetic mods in load order.
-     */
-    void registerForTest(Mod mod) {
-        mods.put(mod.id, mod);
-        orderedMods.add(mod);
-    }
-
-    /**
      * Looks up a registered {@link LanguageAdapter} by name (e.g. {@code "default"}, {@code "kotlin"}).
      */
     public LanguageAdapter getLanguageAdapter(String name) {
@@ -129,7 +121,7 @@ public class Mods {
     /**
      * Instantiates and registers all {@link LanguageAdapter}s declared by loaded mods.
      */
-    void initLanguageAdapters() {
+    private void initLanguageAdapters() {
         Map<String, String> ownerMap = new HashMap<>();
         ownerMap.put(EntrypointDescriptor.DEFAULT_ADAPTER, "loader");
 

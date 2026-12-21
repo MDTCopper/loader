@@ -6,7 +6,7 @@ import copper.loader.util.*;
 /**
  * Reads Copper mod metadata from a parsed JSON/HJSON value into a {@link Mod} object.
  */
-public interface IMetaReader {
+public interface MetaReader {
     /**
      * @param mod the mod to populate with metadata
      * @param obj the parsed {@code "meta"} JSON object

@@ -4,7 +4,7 @@ import copper.loader.mod.*;
 import copper.loader.util.*;
 
 /**
- * Registry and dispatcher for {@link IMetaReader} implementations.
+ * Registry and dispatcher for {@link MetaReader} implementations.
  *
  * <p>Selects the reader matching the {@code "version"} field of a parsed
  * {@code copper.mod.json} / {@code copper.mod.hjson} document and populates
@@ -12,7 +12,7 @@ import copper.loader.util.*;
  */
 public class MetaReaders {
     /** Registered meta readers, indexed by version number minus 1. */
-    private static IMetaReader[] readers = new IMetaReader[] {new MetaReaderV1()};
+    private static MetaReader[] readers = new MetaReader[] {new MetaReaderV1()};
 
     /**
      * Reads mod metadata from the root JSON object into {@code mod}.

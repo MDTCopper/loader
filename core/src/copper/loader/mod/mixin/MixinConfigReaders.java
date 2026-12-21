@@ -6,14 +6,14 @@ import copper.loader.util.*;
 import copper.loader.version.*;
 
 /**
- * Registry and dispatcher for {@link IMixinConfigReader} implementations.
+ * Registry and dispatcher for {@link MixinConfigReader} implementations.
  *
  * <p>Selects the reader matching the {@code "version"} field of a parsed
  * Copper mixin config JSON document and produces a {@link MixinInfo}.</p>
  */
 public class MixinConfigReaders {
     /** Registered mixin config readers, indexed by version number minus 1. */
-    private static IMixinConfigReader[] readers = new IMixinConfigReader[] {new MixinConfigReaderV1()};
+    private static MixinConfigReader[] readers = new MixinConfigReader[] {new MixinConfigReaderV1()};
 
     /**
      * Reads a mixin config from the root JSON object.
