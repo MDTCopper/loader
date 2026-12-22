@@ -195,49 +195,45 @@ public class MixinContainer extends Container {
         }
 
         public Class<?> loadOwnClass(String name) throws ClassNotFoundException {
-            return loadClass(name, false, true);
+            if (name.startsWith("java.") || name.startsWith("javax."))
+                throw new ClassNotFoundException(name);
+            if (MixinContainer.this.isExtension(name)) {
+                Class<?> c = MixinContainer.this.loadOwnExtension(name);
+                if (c == null)
+                    throw new ClassNotFoundException(name);
+                return c;
+            }
+            synchronized (getClassLoadingLock(name)) {
+                Class<?> c = findLoadedClass(name);
+                if (c == null) {
+                    byte[] ownCode = MixinContainer.this.getOwnBytecode(name);
+                    if (ownCode == null)
+                        throw new ClassNotFoundException(name);
+                    try {
+                        c = defineClass(name, ownCode, 0, ownCode.length);
+                    } catch (Throwable e) {
+                        throw new RuntimeException("failed to define class in container " + MixinContainer.this.id + " : " + name, e);
+                    }
+                }
+                return c;
+            }
         }
 
         @Override
         protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-            return loadClass(name, resolve, false);
-        }
-
-        /**
-         * @param name         fully qualified class name
-         * @param resolve      whether to resolve the class after loading
-         * @param onlyOwnClass if {@code true}, skip the dependency/mixin fallback
-         */
-        protected Class<?> loadClass(String name, boolean resolve, boolean onlyOwnClass) throws ClassNotFoundException {
             Class<?> c = null;
             // java classes from the platform system classloader.
             if (name.startsWith("java.") || name.startsWith("javax.")) {
-                if (onlyOwnClass)
-                    throw new ClassNotFoundException(name);
                 try {
                     c = Object.class.getClassLoader().loadClass(name);
                 } catch (Throwable ignored) {}
             }
             if (c == null) {
-                if (MixinContainer.this.isExtension(name)) {
-                    c = MixinContainer.this.loadOwnExtension(name);
-                } else {
-                    synchronized (getClassLoadingLock(name)) {
-                        c = findLoadedClass(name);
-                        if (c == null) {
-                            byte[] ownCode = MixinContainer.this.getOwnBytecode(name);
-                            if (ownCode != null) {
-                                try {
-                                    c = defineClass(name, ownCode, 0, ownCode.length);
-                                } catch (Throwable e) {
-                                    throw new RuntimeException("failed to define class in container " + MixinContainer.this.id + " : " + name, e);
-                                }
-                            }
-                        }
-                    }
-                }
+                try {
+                    c = loadOwnClass(name);
+                } catch (ClassNotFoundException ignored) {}
             }
-            if (c == null && !onlyOwnClass)
+            if (c == null)
                 c = getAccessibleClass(name);
             if (c == null)
                 throw new ClassNotFoundException(name);
@@ -248,16 +244,7 @@ public class MixinContainer extends Container {
 
         @Override
         protected Class<?> findClass(String name) throws ClassNotFoundException {
-            if (MixinContainer.this.isExtension(name)) {
-                Class<?> c = MixinContainer.this.loadOwnExtension(name);
-                if (c == null)
-                    throw new ClassNotFoundException(name);
-                return c;
-            }
-            byte[] code = MixinContainer.this.getOwnBytecode(name);
-            if (code == null)
-                throw new ClassNotFoundException(name);
-            return defineClass(name, code, 0, code.length);
+            return loadOwnClass(name);
         }
 
         /**
@@ -318,7 +305,7 @@ public class MixinContainer extends Container {
         }
 
         public ExtensionClassLoader() {
-            super(MixinContainer.this.id + "-ext", MixinEngine.class.getClassLoader());
+            super(MixinContainer.this.id + ":ext", MixinEngine.class.getClassLoader());
         }
 
         public Class<?> loadOwnExtension(String name) throws ClassNotFoundException {
