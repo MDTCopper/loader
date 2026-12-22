@@ -4,7 +4,6 @@ import copper.loader.*;
 import copper.loader.container.info.*;
 import copper.loader.mixin.*;
 import copper.loader.util.*;
-import org.objectweb.asm.*;
 import org.spongepowered.asm.service.*;
 import java.net.*;
 import java.util.*;
@@ -170,8 +169,6 @@ public class MixinContainer extends Container {
             ClassLoader.registerAsParallelCapable();
         }
 
-        private ThreadLocal<Set<String>> preloading = new ThreadLocal<>();
-
         public ContainerClassLoader() {
             super(MixinContainer.this.id, null);
         }
@@ -191,109 +188,40 @@ public class MixinContainer extends Container {
          * @param onlyOwnClass if {@code true}, skip the dependency/mixin fallback
          */
         protected Class<?> loadClass(String name, boolean resolve, boolean onlyOwnClass) throws ClassNotFoundException {
-            // Fast path: already loaded.
-            synchronized (getClassLoadingLock(name)) {
-                Class<?> c = findLoadedClass(name);
-                if (c != null) {
-                    if (resolve)
-                        resolveClass(c);
-                    return c;
+            Class<?> c = findLoadedClass(name);
+            if (c == null) {
+                // java classes from the platform system classloader.
+                if (name.startsWith("java.") || name.startsWith("javax.")) {
+                    if (onlyOwnClass)
+                        throw new ClassNotFoundException(name);
+                    try {
+                        c = Object.class.getClassLoader().loadClass(name);
+                    } catch (Throwable ignored) {}
                 }
-            }
-
-            // java classes from the platform system classloader.
-            if (name.startsWith("java.") || name.startsWith("javax.")) {
-                if (onlyOwnClass)
-                    throw new ClassNotFoundException(name);
-                Class<?> c = null;
-                try {
-                    c = Object.class.getClassLoader().loadClass(name);
-                } catch (Throwable ignored) {}
-                if (c != null) {
-                    if (resolve)
-                        resolveClass(c);
-                    return c;
-                }
-            }
-
-            // Transform own bytecode OUTSIDE getClassLoadingLock(name) so holding the classloading lock
-            // can never form an AB-BA deadlock with MixinEngine.transformerLock.
-            byte[] ownCode = MixinContainer.this.getOwnBytecode(name);
-            if (ownCode != null) {
-                preloadSupertypes(name, ownCode);
-                synchronized (getClassLoadingLock(name)) {
-                    Class<?> c = findLoadedClass(name);
-                    if (c == null) {
-                        try {
-                            c = defineClass(name, ownCode, 0, ownCode.length);
-                        } catch (Throwable e) {
-                            throw new RuntimeException("failed to define class in container " + MixinContainer.this.id + " : " + name, e);
+                if (c == null) {
+                    // Transform own bytecode outside getClassLoadingLock(name).
+                    byte[] ownCode = MixinContainer.this.getOwnBytecode(name);
+                    if (ownCode != null) {
+                        synchronized (getClassLoadingLock(name)) {
+                            c = findLoadedClass(name);
+                            if (c == null) {
+                                try {
+                                    c = defineClass(name, ownCode, 0, ownCode.length);
+                                } catch (Throwable e) {
+                                    throw new RuntimeException("failed to define class in container " + MixinContainer.this.id + " : " + name, e);
+                                }
+                            }
                         }
-                    }
-                    if (resolve)
-                        resolveClass(c);
-                    return c;
-                }
-            }
-
-            // Fall back to accessible classes from dependencies/mixins.
-            if (!onlyOwnClass) {
-                Class<?> c = getAccessibleClass(name);
-                if (c != null) {
-                    if (resolve)
-                        resolveClass(c);
-                    return c;
-                }
-            }
-
-            throw new ClassNotFoundException(name);
-        }
-
-        /**
-         * Pre-loads the direct superclass and interfaces outside {@link #getClassLoadingLock(String)}
-         * so {@link #defineClass} hits already-loaded supertypes instead of triggering a recursive
-         * {@link MixinEngine#transform} while holding this class's loading lock.
-         */
-        private void preloadSupertypes(String selfName, byte[] bytecode) {
-            ClassReader reader;
-            try {
-                reader = new ClassReader(bytecode);
-            } catch (IllegalArgumentException | IndexOutOfBoundsException ignored) {
-                return;
-            }
-
-            Set<String> active = preloading.get();
-            boolean root = (active == null);
-            if (root) {
-                active = new HashSet<>();
-                preloading.set(active);
-            }
-            if (!active.add(selfName))
-                return;
-
-            try {
-                String superName = reader.getSuperName();
-                if (superName != null && !"java/lang/Object".equals(superName)) {
-                    String dotSuper = superName.replace('/', '.');
-                    if (!active.contains(dotSuper)) {
-                        try {
-                            loadClass(dotSuper, false, false);
-                        } catch (ClassNotFoundException ignored) {}
+                    } else if (!onlyOwnClass) {
+                        c = getAccessibleClass(name);
                     }
                 }
-                for (String iface : reader.getInterfaces()) {
-                    String dotIface = iface.replace('/', '.');
-                    if (!active.contains(dotIface)) {
-                        try {
-                            loadClass(dotIface, false, false);
-                        } catch (ClassNotFoundException ignored) {}
-                    }
-                }
-            } finally {
-                active.remove(selfName);
-                if (root)
-                    preloading.remove();
             }
+            if (c == null)
+                throw new ClassNotFoundException(name);
+            if (resolve)
+                resolveClass(c);
+            return c;
         }
 
         @Override
