@@ -16,10 +16,11 @@ import java.util.concurrent.atomic.*;
  *
  * <p>In addition to the dependency traversal and resource access inherited from
  * {@link Container}, a {@code MixinContainer} holds {@link MixinInfo mixin configs}
- * targeting itself. During {@link #init()}, the classloader is created and any mixin
- * configs are registered with the shared global {@link MixinEngine} scoped to this
- * container. When {@link #getOwnBytecode(String)} is called, raw bytecode is
- * transparently transformed through the mixin pipeline and cached.</p>
+ * targeting itself. During {@link #init()}, both {@link ContainerClassLoader} and
+ * {@link ExtensionClassLoader} are created and any mixin configs are registered with
+ * the shared global {@link MixinEngine} scoped to this container. Classes inside
+ * declared {@link #extensions} packages bypass Mixin transformation and are defined
+ * exclusively by {@link ExtensionClassLoader}.</p>
  *
  * <p>{@link #getAccessibleClass(String)} and {@link #getAccessibleBytecode(String, boolean)}
  * extend the parent search order: mixin source containers are searched first,
@@ -30,7 +31,7 @@ public class MixinContainer extends Container {
     public List<MixinInfo> mixins;
 
     protected ContainerClassLoader loader;
-    private volatile PluginClassLoader pluginLoader;
+    protected ExtensionClassLoader extLoader;
     protected IMixinScope mixinScope;
     /** Must stay concurrent: the redefine path clears it while class loading reads it on other threads. */
     protected Map<String, byte[]> transformedBytecodes;
@@ -43,12 +44,13 @@ public class MixinContainer extends Container {
     }
 
     /**
-     * Creates the isolated classloader, registers this container's mixin configs with the
+     * Creates the isolated classloaders, registers this container's mixin configs with the
      * shared global mixin engine, and delegates to the parent init.
      */
     @Override
     public void init() {
         loader = new ContainerClassLoader();
+        extLoader = new ExtensionClassLoader();
         mixinScope = new ContainerScope(this);
         if (!mixins.isEmpty()) {
             List<MixinConfigEntry> entries = new ArrayList<>(mixins.size());
@@ -64,45 +66,6 @@ public class MixinContainer extends Container {
         return mixinScope;
     }
 
-    private PluginClassLoader getPluginClassLoader() {
-        PluginClassLoader pl = pluginLoader;
-        if (pl == null) {
-            synchronized (this) {
-                pl = pluginLoader;
-                if (pl == null) {
-                    pl = new PluginClassLoader();
-                    pluginLoader = pl;
-                }
-            }
-        }
-        return pl;
-    }
-
-    private byte[] findPluginBytecode(String name) {
-        Set<Container> visited = Collections.newSetFromMap(new IdentityHashMap<>());
-        Deque<Container> queue = new ArrayDeque<>();
-        for (MixinInfo info : mixins) {
-            if (visited.add(info.container))
-                queue.add(info.container);
-        }
-        if (!MixinEngine.getInstance().hasMixins(mixinScope) && visited.add(this))
-            queue.add(this);
-        while (!queue.isEmpty()) {
-            Container c = queue.poll();
-            byte[] code = c.getOwnBytecode(name, false);
-            if (code != null)
-                return code;
-            for (DependencyInfo dep : c.dependencies) {
-                Container target = dep.container;
-                if (target instanceof MixinContainer mc && MixinEngine.getInstance().hasMixins(mc.mixinScope))
-                    continue;
-                if (visited.add(target))
-                    queue.add(target);
-            }
-        }
-        return null;
-    }
-
     @Override
     public Class<?> loadOwnClass(String name) {
         if (loader == null)
@@ -115,8 +78,24 @@ public class MixinContainer extends Container {
     }
 
     @Override
+    public Class<?> loadOwnExtension(String name) {
+        if (extLoader == null || !isExtension(name))
+            return null;
+        try {
+            return extLoader.loadOwnExtension(name);
+        } catch (ClassNotFoundException e) {
+            return null;
+        }
+    }
+
+    @Override
     public ClassLoader getClassLoader() {
         return loader;
+    }
+
+    /** Returns the dedicated non-mixin classloader for this container's extension packages. */
+    public ClassLoader getExtensionClassLoader() {
+        return extLoader;
     }
 
     /**
@@ -151,9 +130,9 @@ public class MixinContainer extends Container {
     }
 
     /**
-     * Returns own bytecode for {@code name}. Already-transformed bytecode is returned from
-     * cache when available; if {@code transform} is {@code true} and this container is registered
-     * with {@link MixinEngine}, raw bytecode is passed through the shared mixin pipeline and cached.
+     * Returns own bytecode for {@code name}. When {@code transform} is {@code false} or
+     * {@code name} falls in a declared extension package, raw bytecode is returned directly
+     * without consulting the transformed cache or {@link MixinEngine}.
      *
      * <p>When raw bytecode is {@code null} (no {@code .class} file in this container's resources),
      * only synthetic classes generated at runtime by Mixin ({@code ArgsClassGenerator} and
@@ -162,12 +141,14 @@ public class MixinContainer extends Container {
      */
     @Override
     public byte[] getOwnBytecode(String name, boolean transform) {
+        if (!transform || isExtension(name))
+            return super.getOwnBytecode(name, false);
         byte[] code = transformedBytecodes.get(name);
         if (code != null)
             return code;
         long gen = cacheGeneration.get();
         code = super.getOwnBytecode(name, false);
-        if (!transform || mixinScope == null || !MixinEngine.getInstance().hasMixins(mixinScope))
+        if (mixinScope == null || !MixinEngine.getInstance().hasMixins(mixinScope))
             return code;
         // Normal classes and normal inner classes have non-null raw bytecode and always proceed to MixinEngine.
         // Only Mixin-synthesized classes (Args$*, mixin inner/anonymous classes) can be generated from null,
@@ -198,9 +179,9 @@ public class MixinContainer extends Container {
      *
      * <p>Class loading order:
      * <ol>
-     *   <li>Check already-loaded classes</li>
      *   <li>For {@code java.*}/{@code javax.*} classes: delegate to platform system classloader</li>
-     *   <li>Find in this container's own resources (with mixin transformation)</li>
+     *   <li>For own extension packages: delegate to {@link ExtensionClassLoader}</li>
+     *   <li>Find in this container's own resources (atomic per-class lock, with mixin transformation)</li>
      *   <li>Find in accessible dependency/mixin containers</li>
      * </ol>
      */
@@ -238,15 +219,19 @@ public class MixinContainer extends Container {
                 } catch (Throwable ignored) {}
             }
             if (c == null) {
-                synchronized (getClassLoadingLock(name)) {
-                    c = findLoadedClass(name);
-                    if (c == null) {
-                        byte[] ownCode = MixinContainer.this.getOwnBytecode(name);
-                        if (ownCode != null) {
-                            try {
-                                c = defineClass(name, ownCode, 0, ownCode.length);
-                            } catch (Throwable e) {
-                                throw new RuntimeException("failed to define class in container " + MixinContainer.this.id + " : " + name, e);
+                if (MixinContainer.this.isExtension(name)) {
+                    c = MixinContainer.this.loadOwnExtension(name);
+                } else {
+                    synchronized (getClassLoadingLock(name)) {
+                        c = findLoadedClass(name);
+                        if (c == null) {
+                            byte[] ownCode = MixinContainer.this.getOwnBytecode(name);
+                            if (ownCode != null) {
+                                try {
+                                    c = defineClass(name, ownCode, 0, ownCode.length);
+                                } catch (Throwable e) {
+                                    throw new RuntimeException("failed to define class in container " + MixinContainer.this.id + " : " + name, e);
+                                }
                             }
                         }
                     }
@@ -263,6 +248,12 @@ public class MixinContainer extends Container {
 
         @Override
         protected Class<?> findClass(String name) throws ClassNotFoundException {
+            if (MixinContainer.this.isExtension(name)) {
+                Class<?> c = MixinContainer.this.loadOwnExtension(name);
+                if (c == null)
+                    throw new ClassNotFoundException(name);
+                return c;
+            }
             byte[] code = MixinContainer.this.getOwnBytecode(name);
             if (code == null)
                 throw new ClassNotFoundException(name);
@@ -310,27 +301,93 @@ public class MixinContainer extends Container {
     }
 
     /**
-     * Isolated non-mixin classloader for Mixin plugins and helper classes
-     * ({@code IMixinConfigPlugin}, custom {@code InjectionPoint}, error handlers,
-     * and config extensions). Delegates parent-first to {@link MixinEngine}'s
-     * classloader and only reads raw bytecode from mixin sources and
-     * non-mixin-targeted dependencies.
+     * Dedicated non-mixin classloader for a container's declared {@link #extensions} packages.
+     *
+     * <p>Loading order:
+     * <ol>
+     *   <li>Already-loaded classes in this loader</li>
+     *   <li>Parent classloader ({@link MixinEngine}'s loader: JDK, loader, Mixin, ASM)</li>
+     *   <li>This container's own extension packages (raw bytecode, never transformed)</li>
+     *   <li>Exported/imported extension packages of direct dependencies</li>
+     * </ol>
+     * Non-extension classes of any container are never accessible from this loader.</p>
      */
-    private final class PluginClassLoader extends ClassLoader {
+    public class ExtensionClassLoader extends ClassLoader {
         static {
             ClassLoader.registerAsParallelCapable();
         }
 
-        PluginClassLoader() {
-            super(MixinContainer.this.id + "-plugin", MixinEngine.class.getClassLoader());
+        public ExtensionClassLoader() {
+            super(MixinContainer.this.id + "-ext", MixinEngine.class.getClassLoader());
+        }
+
+        public Class<?> loadOwnExtension(String name) throws ClassNotFoundException {
+            if (!MixinContainer.this.isExtension(name))
+                throw new ClassNotFoundException(name);
+            synchronized (getClassLoadingLock(name)) {
+                Class<?> c = findLoadedClass(name);
+                if (c == null) {
+                    byte[] code = MixinContainer.this.getOwnBytecode(name, false);
+                    if (code == null)
+                        throw new ClassNotFoundException(name);
+                    try {
+                        c = defineClass(name, code, 0, code.length);
+                    } catch (Throwable e) {
+                        throw new RuntimeException("failed to define extension class in container " + MixinContainer.this.id + " : " + name, e);
+                    }
+                }
+                return c;
+            }
+        }
+
+        @Override
+        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+            Class<?> c = findLoadedClass(name);
+            if (c == null) {
+                ClassLoader parent = getParent();
+                if (parent != null) {
+                    try {
+                        c = parent.loadClass(name);
+                    } catch (ClassNotFoundException ignored) {}
+                }
+            }
+            if (c == null && MixinContainer.this.isExtension(name)) {
+                try {
+                    c = loadOwnExtension(name);
+                } catch (ClassNotFoundException ignored) {}
+            }
+            if (c == null)
+                c = MixinContainer.this.getAccessibleExtension(name);
+            if (c == null)
+                throw new ClassNotFoundException(name);
+            if (resolve)
+                resolveClass(c);
+            return c;
         }
 
         @Override
         protected Class<?> findClass(String name) throws ClassNotFoundException {
-            byte[] code = MixinContainer.this.findPluginBytecode(name);
-            if (code == null)
-                throw new ClassNotFoundException(name);
-            return defineClass(name, code, 0, code.length);
+            return loadOwnExtension(name);
+        }
+
+        @Override
+        protected URL findResource(String name) {
+            byte[] resource = MixinContainer.this.resource.get(name);
+            if (resource == null)
+                return null;
+            try {
+                return new URL("copper-memory", null, -1, name, new MemoryURLStreamHandler(resource));
+            } catch (Throwable e) {
+                return null;
+            }
+        }
+
+        @Override
+        protected Enumeration<URL> findResources(String name) {
+            URL url = findResource(name);
+            if (url == null)
+                return Collections.emptyEnumeration();
+            return Collections.enumeration(List.of(url));
         }
     }
 
@@ -381,13 +438,20 @@ public class MixinContainer extends Container {
 
         @Override
         public Class<?> findPluginClass(String name) {
-            if (!(container instanceof MixinContainer mc))
-                return null;
-            try {
-                return mc.getPluginClassLoader().loadClass(name);
-            } catch (ClassNotFoundException e) {
-                return null;
+            if (container instanceof MixinContainer mc) {
+                for (MixinInfo info : mc.mixins) {
+                    Class<?> c = info.container.loadOwnExtension(name);
+                    if (c != null)
+                        return c;
+                }
+                for (MixinInfo info : mc.mixins) {
+                    Class<?> c = info.container.getAccessibleExtension(name);
+                    if (c != null)
+                        return c;
+                }
             }
+            Class<?> c = container.loadOwnExtension(name);
+            return c != null ? c : container.getAccessibleExtension(name);
         }
 
         @Override

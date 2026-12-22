@@ -62,6 +62,8 @@ public class Mod {
     public List<String> exportRules;
     /** Per-dependency import rules ({@code depId → ["include ...", ...]}). */
     public Map<String, List<String>> importRules;
+    /** Extension package names loaded outside the mixin pipeline. */
+    public List<String> extensions;
 
     /** The mod file on disk (jar or directory). */
     public File file;
@@ -88,6 +90,7 @@ public class Mod {
         mixins = new ArrayList<>();
         exportRules = new ArrayList<>();
         importRules = new HashMap<>();
+        extensions = new ArrayList<>();
         try {
             file = baseFile;
             container = Loader.platform.createModContainer(file);
@@ -206,6 +209,8 @@ public class Mod {
     void resolve() {
         for (String rule : exportRules)
             container.export.addRule(rule);
+        for (String pkg : extensions)
+            container.addExtension(pkg);
 
         for (RelationDescriptor dep : dependencies) {
             if (dep.id.equals("mindustry")) {

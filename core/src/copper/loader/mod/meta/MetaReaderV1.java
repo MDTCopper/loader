@@ -169,6 +169,22 @@ public class MetaReaderV1 implements MetaReader {
             }
         }
 
+        if (meta.containsKey("extensions")) {
+            Jval extVal = meta.get("extensions");
+            if (!extVal.isArray())
+                throw new RuntimeException("invalid extensions in mod " + mod.id + " : expected an array of package names");
+            for (var item : extVal.asArray()) {
+                if (!item.isString())
+                    throw new RuntimeException("invalid extension package in mod " + mod.id + " : expected string");
+                String pkg = item.asString().trim();
+                while (pkg.endsWith("."))
+                    pkg = pkg.substring(0, pkg.length() - 1);
+                if (pkg.isEmpty() || containsWhitespace(pkg) || pkg.contains("/") || pkg.contains("*"))
+                    throw new RuntimeException("invalid extension package in mod " + mod.id + " : " + item.asString());
+                mod.extensions.add(pkg);
+            }
+        }
+
         if (meta.containsKey("mixins")) {
             // Map target container id → mixin config path; the config file is read by MixinConfigReader
             Jval.JsonMap mixins = meta.get("mixins").asObject();

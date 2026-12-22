@@ -8,8 +8,9 @@ import java.util.*;
  * and dependency traversal between containers.
  *
  * <p>Each container owns a set of {@link copper.loader.container.info.DependencyInfo dependencies}
- * (other containers it can search for classes), a {@link ResourceProvider}, and a
- * {@link ClassFilter} controlling export visibility.</p>
+ * (other containers it can search for classes), a {@link ResourceProvider}, a
+ * {@link ClassFilter} controlling export visibility, and optional extension package
+ * boundaries loaded outside the mixin pipeline.</p>
  */
 public abstract class Container {
     /**
@@ -33,16 +34,46 @@ public abstract class Container {
     public ResourceProvider resource;
     /** Filter controlling public visibility of this container's own classes. */
     public ClassFilter export;
+    /** Package names of extension classes loaded outside the mixin pipeline. */
+    public Set<String> extensions;
 
     public Container() {
         id = "unnamed";
         dependencies = new ArrayList<>();
         resource = new ResourceProvider();
         export = new ClassFilter();
+        extensions = new LinkedHashSet<>();
     }
 
     /** Called after all runtime required info is resolved. */
     public void init() {}
+
+    /**
+     * Registers a package name as an extension package boundary for this container.
+     */
+    public void addExtension(String pkg) {
+        if (pkg == null)
+            return;
+        String normalized = pkg.trim();
+        while (normalized.endsWith("."))
+            normalized = normalized.substring(0, normalized.length() - 1);
+        if (!normalized.isEmpty())
+            extensions.add(normalized);
+    }
+
+    /**
+     * Returns whether {@code name} (dots or slashes) falls within any declared extension package.
+     */
+    public boolean isExtension(String name) {
+        if (extensions.isEmpty() || name == null)
+            return false;
+        String dotName = name.indexOf('/') >= 0 ? name.replace('/', '.') : name;
+        for (String pkg : extensions) {
+            if (dotName.startsWith(pkg) && dotName.length() > pkg.length() && dotName.charAt(pkg.length()) == '.')
+                return true;
+        }
+        return false;
+    }
 
     /**
      * Checks whether this container owns a class file for {@code name} without reading its bytecode.
@@ -154,6 +185,41 @@ public abstract class Container {
         if (export.check(name))
             return loadOwnClass(name);
         return null;
+    }
+
+    /**
+     * Loads an extension class owned by this container outside the mixin pipeline.
+     *
+     * @param name fully qualified class name
+     * @return the class, or {@code null} if not an own extension class or not found
+     */
+    public Class<?> loadOwnExtension(String name) {
+        return null;
+    }
+
+    /**
+     * Loads an extension class owned by this container if it passes the export filter.
+     */
+    public Class<?> loadPublicOwnExtension(String name) {
+        if (export.check(name))
+            return loadOwnExtension(name);
+        return null;
+    }
+
+    /**
+     * Finds an extension class accessible from this container by searching direct dependencies.
+     */
+    public Class<?> getAccessibleExtension(String name) {
+        Class<?> c = null;
+        for (DependencyInfo info : dependencies) {
+            if (info.extraImport.check(name))
+                c = info.container.loadOwnExtension(name);
+            else
+                c = info.container.loadPublicOwnExtension(name);
+            if (c != null)
+                break;
+        }
+        return c;
     }
 
     /**
