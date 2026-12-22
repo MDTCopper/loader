@@ -30,6 +30,7 @@ public class MixinContainer extends Container {
     public List<MixinInfo> mixins;
 
     protected ContainerClassLoader loader;
+    private volatile PluginClassLoader pluginLoader;
     protected IMixinScope mixinScope;
     /** Must stay concurrent: the redefine path clears it while class loading reads it on other threads. */
     protected Map<String, byte[]> transformedBytecodes;
@@ -61,6 +62,45 @@ public class MixinContainer extends Container {
     /** Returns the {@link IMixinScope} wrapper created for this container during {@link #init()}. */
     public IMixinScope getMixinScope() {
         return mixinScope;
+    }
+
+    private PluginClassLoader getPluginClassLoader() {
+        PluginClassLoader pl = pluginLoader;
+        if (pl == null) {
+            synchronized (this) {
+                pl = pluginLoader;
+                if (pl == null) {
+                    pl = new PluginClassLoader();
+                    pluginLoader = pl;
+                }
+            }
+        }
+        return pl;
+    }
+
+    private byte[] findPluginBytecode(String name) {
+        Set<Container> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        Deque<Container> queue = new ArrayDeque<>();
+        for (MixinInfo info : mixins) {
+            if (visited.add(info.container))
+                queue.add(info.container);
+        }
+        if (!MixinEngine.getInstance().hasMixins(mixinScope) && visited.add(this))
+            queue.add(this);
+        while (!queue.isEmpty()) {
+            Container c = queue.poll();
+            byte[] code = c.getOwnBytecode(name, false);
+            if (code != null)
+                return code;
+            for (DependencyInfo dep : c.dependencies) {
+                Container target = dep.container;
+                if (target instanceof MixinContainer mc && MixinEngine.getInstance().hasMixins(mc.mixinScope))
+                    continue;
+                if (visited.add(target))
+                    queue.add(target);
+            }
+        }
+        return null;
     }
 
     @Override
@@ -188,35 +228,32 @@ public class MixinContainer extends Container {
          * @param onlyOwnClass if {@code true}, skip the dependency/mixin fallback
          */
         protected Class<?> loadClass(String name, boolean resolve, boolean onlyOwnClass) throws ClassNotFoundException {
-            Class<?> c = findLoadedClass(name);
+            Class<?> c = null;
+            // java classes from the platform system classloader.
+            if (name.startsWith("java.") || name.startsWith("javax.")) {
+                if (onlyOwnClass)
+                    throw new ClassNotFoundException(name);
+                try {
+                    c = Object.class.getClassLoader().loadClass(name);
+                } catch (Throwable ignored) {}
+            }
             if (c == null) {
-                // java classes from the platform system classloader.
-                if (name.startsWith("java.") || name.startsWith("javax.")) {
-                    if (onlyOwnClass)
-                        throw new ClassNotFoundException(name);
-                    try {
-                        c = Object.class.getClassLoader().loadClass(name);
-                    } catch (Throwable ignored) {}
-                }
-                if (c == null) {
-                    // Transform own bytecode outside getClassLoadingLock(name).
-                    byte[] ownCode = MixinContainer.this.getOwnBytecode(name);
-                    if (ownCode != null) {
-                        synchronized (getClassLoadingLock(name)) {
-                            c = findLoadedClass(name);
-                            if (c == null) {
-                                try {
-                                    c = defineClass(name, ownCode, 0, ownCode.length);
-                                } catch (Throwable e) {
-                                    throw new RuntimeException("failed to define class in container " + MixinContainer.this.id + " : " + name, e);
-                                }
+                synchronized (getClassLoadingLock(name)) {
+                    c = findLoadedClass(name);
+                    if (c == null) {
+                        byte[] ownCode = MixinContainer.this.getOwnBytecode(name);
+                        if (ownCode != null) {
+                            try {
+                                c = defineClass(name, ownCode, 0, ownCode.length);
+                            } catch (Throwable e) {
+                                throw new RuntimeException("failed to define class in container " + MixinContainer.this.id + " : " + name, e);
                             }
                         }
-                    } else if (!onlyOwnClass) {
-                        c = getAccessibleClass(name);
                     }
                 }
             }
+            if (c == null && !onlyOwnClass)
+                c = getAccessibleClass(name);
             if (c == null)
                 throw new ClassNotFoundException(name);
             if (resolve)
@@ -273,6 +310,31 @@ public class MixinContainer extends Container {
     }
 
     /**
+     * Isolated non-mixin classloader for Mixin plugins and helper classes
+     * ({@code IMixinConfigPlugin}, custom {@code InjectionPoint}, error handlers,
+     * and config extensions). Delegates parent-first to {@link MixinEngine}'s
+     * classloader and only reads raw bytecode from mixin sources and
+     * non-mixin-targeted dependencies.
+     */
+    private final class PluginClassLoader extends ClassLoader {
+        static {
+            ClassLoader.registerAsParallelCapable();
+        }
+
+        PluginClassLoader() {
+            super(MixinContainer.this.id + "-plugin", MixinEngine.class.getClassLoader());
+        }
+
+        @Override
+        protected Class<?> findClass(String name) throws ClassNotFoundException {
+            byte[] code = MixinContainer.this.findPluginBytecode(name);
+            if (code == null)
+                throw new ClassNotFoundException(name);
+            return defineClass(name, code, 0, code.length);
+        }
+    }
+
+    /**
      * Private {@link IMixinScope} wrapper over a {@link Container}, keeping {@link Container}'s
      * public API free of Mixin-specific methods. Equality is defined by underlying container identity
      * so cache keys deduplicate across wrappers for the same container.
@@ -315,6 +377,17 @@ public class MixinContainer extends Container {
         @Override
         public Class<?> findOwnClass(String name) {
             return container.loadOwnClass(name);
+        }
+
+        @Override
+        public Class<?> findPluginClass(String name) {
+            if (!(container instanceof MixinContainer mc))
+                return null;
+            try {
+                return mc.getPluginClassLoader().loadClass(name);
+            } catch (ClassNotFoundException e) {
+                return null;
+            }
         }
 
         @Override

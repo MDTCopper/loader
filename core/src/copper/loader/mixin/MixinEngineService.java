@@ -142,6 +142,33 @@ public class MixinEngineService extends MixinServiceAbstract implements ITransfo
     }
 
     @Override
+    public Class<?> findPluginClass(String name, boolean initialize) throws ClassNotFoundException {
+        try {
+            return Class.forName(name, initialize, MixinEngine.class.getClassLoader());
+        } catch (ClassNotFoundException e) {
+            IMixinScope active = MixinScope.get();
+            if (active != null) {
+                Class<?> clazz = active.findPluginClass(name);
+                if (clazz != null) {
+                    if (initialize)
+                        Class.forName(name, true, clazz.getClassLoader());
+                    return clazz;
+                }
+            } else {
+                for (IMixinScope scope : MixinEngine.registeredScopes) {
+                    Class<?> clazz = scope.findPluginClass(name);
+                    if (clazz != null) {
+                        if (initialize)
+                            Class.forName(name, true, clazz.getClassLoader());
+                        return clazz;
+                    }
+                }
+            }
+            throw e;
+        }
+    }
+
+    @Override
     public Class<?> findAgentClass(String name, boolean initialize) throws ClassNotFoundException {
         return Class.forName(name, initialize, MixinEngine.class.getClassLoader());
     }
