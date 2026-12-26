@@ -121,9 +121,9 @@ public class Copper {
         var mod = Vars.mods.getMod(clazz);
         if (mod == null)
             return;
-        mod.meta.displayName = bundle.get("mod.name", mod.meta.name);
-        mod.meta.author = bundle.get("mod.name", mod.meta.author);
-        mod.meta.description = bundle.get("mod.name", mod.meta.description);
-        mod.meta.subtitle = bundle.get("mod.name", mod.meta.subtitle);
+        mod.meta.displayName = bundle.get("mod.name", mod.meta.displayName);
+        mod.meta.author = bundle.get("mod.author", mod.meta.author);
+        mod.meta.description = bundle.get("mod.description", mod.meta.description);
+        mod.meta.subtitle = bundle.get("subtitle", mod.meta.subtitle);
     }
 }
