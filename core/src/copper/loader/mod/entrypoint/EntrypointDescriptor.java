@@ -1,5 +1,6 @@
-package copper.loader.mod;
+package copper.loader.mod.entrypoint;
 
+import copper.loader.mod.adapter.*;
 import java.util.*;
 
 /**
@@ -7,19 +8,17 @@ import java.util.*;
  * pairing the target {@link #value} with the {@link #adapter} name (default {@code "default"}).
  */
 public final class EntrypointDescriptor {
-    public static final String DEFAULT_ADAPTER = "default";
-
     /** Language adapter name used to instantiate {@link #value}. */
     public final String adapter;
     /** Raw entrypoint target string (e.g. {@code "author.mod.Compat"}). */
     public final String value;
 
     public EntrypointDescriptor(String value) {
-        this(DEFAULT_ADAPTER, value);
+        this(LanguageAdapter.DEFAULT, value);
     }
 
     public EntrypointDescriptor(String adapter, String value) {
-        this.adapter = (adapter == null || adapter.isEmpty()) ? DEFAULT_ADAPTER : adapter;
+        this.adapter = (adapter == null || adapter.isEmpty()) ? LanguageAdapter.DEFAULT : adapter;
         this.value = Objects.requireNonNull(value, "entrypoint value");
     }
 
@@ -27,9 +26,8 @@ public final class EntrypointDescriptor {
     public boolean equals(Object o) {
         if (this == o)
             return true;
-        if (!(o instanceof EntrypointDescriptor))
+        if (!(o instanceof EntrypointDescriptor other))
             return false;
-        EntrypointDescriptor other = (EntrypointDescriptor) o;
         return adapter.equals(other.adapter) && value.equals(other.value);
     }
 
@@ -40,6 +38,6 @@ public final class EntrypointDescriptor {
 
     @Override
     public String toString() {
-        return DEFAULT_ADAPTER.equals(adapter) ? value : adapter + ":" + value;
+        return LanguageAdapter.DEFAULT.equals(adapter) ? value : adapter + ":" + value;
     }
 }

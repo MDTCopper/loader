@@ -1,5 +1,6 @@
-package copper.loader.mod;
+package copper.loader.mod.adapter;
 
+import copper.loader.mod.*;
 import java.lang.invoke.*;
 import java.lang.reflect.*;
 import java.util.*;

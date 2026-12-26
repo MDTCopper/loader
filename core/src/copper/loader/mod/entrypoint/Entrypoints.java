@@ -1,23 +1,30 @@
-package copper.loader.mod;
+package copper.loader.mod.entrypoint;
 
 import copper.loader.func.*;
+import copper.loader.mod.*;
+import copper.loader.mod.adapter.*;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.function.*;
 
 /**
  * Resolves, instantiates, caches, and invokes mod entrypoints declared in {@code copper.mod.json}
- * using the configured {@link LanguageAdapter}s.
+ * using the configured {@link LanguageAdapters}, exposed directly on {@link Mods#entrypoints}.
  */
-class EntrypointManager {
-    private final Function<String, LanguageAdapter> adapterLookup;
+public class Entrypoints {
+    private final List<Mod> orderedMods;
+    private final LanguageAdapters adapters;
     private final Map<CacheKey, Object> instanceCache = new ConcurrentHashMap<>();
 
-    EntrypointManager(Function<String, LanguageAdapter> adapterLookup) {
-        this.adapterLookup = Objects.requireNonNull(adapterLookup, "adapterLookup");
+    public Entrypoints(List<Mod> orderedMods, LanguageAdapters adapters) {
+        this.orderedMods = Objects.requireNonNull(orderedMods, "orderedMods");
+        this.adapters = Objects.requireNonNull(adapters, "adapters");
     }
 
-    boolean hasEntrypoints(List<Mod> orderedMods, String key) {
+    /**
+     * Returns whether any loaded mod declares an entrypoint under {@code key},
+     * without loading or instantiating any entrypoint classes.
+     */
+    public boolean has(String key) {
         if (key == null || key.isEmpty())
             return false;
         for (Mod mod : orderedMods) {
@@ -28,7 +35,11 @@ class EntrypointManager {
         return false;
     }
 
-    <T> List<EntrypointContainer<T>> getEntrypointContainers(List<Mod> orderedMods, String key, Class<T> type) {
+    /**
+     * Returns all entrypoint containers declared under {@code key} in mod load order.
+     * Entrypoint instances are created lazily on {@link EntrypointContainer#getEntrypoint()}.
+     */
+    public <T> List<EntrypointContainer<T>> getContainers(String key, Class<T> type) {
         Objects.requireNonNull(key, "entrypoint key");
         Objects.requireNonNull(type, "entrypoint type");
         List<EntrypointContainer<T>> result = new ArrayList<>();
@@ -43,8 +54,11 @@ class EntrypointManager {
         return result;
     }
 
-    <T> List<T> getEntrypoints(List<Mod> orderedMods, String key, Class<T> type) {
-        List<EntrypointContainer<T>> containers = getEntrypointContainers(orderedMods, key, type);
+    /**
+     * Returns all instantiated entrypoints declared under {@code key} in mod load order.
+     */
+    public <T> List<T> get(String key, Class<T> type) {
+        List<EntrypointContainer<T>> containers = getContainers(key, type);
         List<T> result = new ArrayList<>(containers.size());
         for (EntrypointContainer<T> container : containers) {
             result.add(container.getEntrypoint());
@@ -52,9 +66,12 @@ class EntrypointManager {
         return result;
     }
 
-    <T> void invokeEntrypoints(List<Mod> orderedMods, String key, Class<T> type, Cons<T> invoker) {
+    /**
+     * Invokes {@code invoker} for every entrypoint declared under {@code key} in mod load order.
+     */
+    public <T> void invoke(String key, Class<T> type, Cons<T> invoker) {
         Objects.requireNonNull(invoker, "entrypoint invoker");
-        List<EntrypointContainer<T>> containers = getEntrypointContainers(orderedMods, key, type);
+        List<EntrypointContainer<T>> containers = getContainers(key, type);
         EntrypointException failure = null;
         for (EntrypointContainer<T> container : containers) {
             try {
@@ -86,7 +103,7 @@ class EntrypointManager {
     }
 
     private <T> T instantiate(Mod mod, String key, EntrypointDescriptor descriptor, Class<T> type) {
-        LanguageAdapter adapter = adapterLookup.apply(descriptor.adapter);
+        LanguageAdapter adapter = adapters.get(descriptor.adapter);
         if (adapter == null) {
             throw new EntrypointException(key, mod.id,
                     "Unknown language adapter '" + descriptor.adapter + "'");
@@ -151,35 +168,5 @@ class EntrypointManager {
         }
     }
 
-    private static final class CacheKey {
-        final String modId;
-        final String adapter;
-        final String value;
-        final Class<?> type;
-
-        CacheKey(String modId, String adapter, String value, Class<?> type) {
-            this.modId = modId;
-            this.adapter = adapter;
-            this.value = value;
-            this.type = type;
-        }
-
-        @Override
-        public boolean equals(Object o) {
-            if (this == o)
-                return true;
-            if (!(o instanceof CacheKey))
-                return false;
-            CacheKey other = (CacheKey) o;
-            return Objects.equals(modId, other.modId)
-                    && Objects.equals(adapter, other.adapter)
-                    && Objects.equals(value, other.value)
-                    && type == other.type;
-        }
-
-        @Override
-        public int hashCode() {
-            return Objects.hash(modId, adapter, value, type);
-        }
-    }
+    private record CacheKey(String modId, String adapter, String value, Class<?> type) {}
 }

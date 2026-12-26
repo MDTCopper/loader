@@ -1,4 +1,7 @@
-package copper.loader.mod;
+package copper.loader.mod.entrypoint;
+
+import copper.loader.mod.*;
+import copper.loader.mod.adapter.*;
 
 /**
  * Holds an entrypoint definition together with the {@link Mod} that declared it.
@@ -32,6 +35,6 @@ public interface EntrypointContainer<T> {
      * (defaults to {@code "default"}).
      */
     default String getAdapter() {
-        return EntrypointDescriptor.DEFAULT_ADAPTER;
+        return LanguageAdapter.DEFAULT;
     }
 }

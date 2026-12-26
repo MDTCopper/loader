@@ -1,4 +1,6 @@
-package copper.loader.mod;
+package copper.loader.mod.adapter;
+
+import copper.loader.mod.*;
 
 /**
  * Instantiates or resolves mod entrypoints and main classes from custom string declarations,
@@ -15,6 +17,9 @@ package copper.loader.mod;
  * through {@code mod.container.loadOwnClass(className)} to preserve Copper's container isolation.</p>
  */
 public interface LanguageAdapter {
+    /** Reserved name for the built-in Java language adapter. */
+    String DEFAULT = "default";
+
     /**
      * Returns the built-in default Java language adapter.
      */

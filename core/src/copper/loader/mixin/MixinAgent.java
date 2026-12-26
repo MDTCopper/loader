@@ -79,24 +79,23 @@ public class MixinAgent {
         debugMod = null;
 
         MixinEngine engine = MixinEngine.getInstance();
-        Set<String> processed = new HashSet<>();
-        processed.add(mod.id);
         register(instrumentation, mod.container, true, true);
-        for (var mixin : mod.mixins) {
-            if (!processed.add(mixin.id))
-                continue;
-            MixinContainer target = findContainer(mixin.id);
-            if (target != null)
-                register(instrumentation, target, false, true);
+
+        MixinContainer gameContainer = Loader.game.container;
+        if (hasMixinFrom(gameContainer, mod.container)) {
+            register(instrumentation, gameContainer, false, true);
+        } else if (engine.isRegistered(gameContainer.getMixinScope())) {
+            register(instrumentation, gameContainer, false, false);
         }
 
-        if (!processed.contains("mindustry") && engine.isRegistered(Loader.game.container.getMixinScope()))
-            register(instrumentation, Loader.game.container, false, false);
         Loader.mods.eachMod(m -> {
-            if (processed.contains(m.id))
+            if (m == mod)
                 return;
-            if (engine.isRegistered(m.container.getMixinScope()))
+            if (hasMixinFrom(m.container, mod.container)) {
+                register(instrumentation, m.container, false, true);
+            } else if (engine.isRegistered(m.container.getMixinScope())) {
                 register(instrumentation, m.container, false, false);
+            }
         });
 
         instrumentation.addTransformer(new RedefineFilter());
@@ -113,11 +112,12 @@ public class MixinAgent {
         return instrumentation != null && debugMod != null;
     }
 
-    private static MixinContainer findContainer(String id) {
-        if ("mindustry".equals(id))
-            return Loader.game.container;
-        Mod mod = Loader.mods.getModById(id);
-        return mod != null ? mod.container : null;
+    private static boolean hasMixinFrom(MixinContainer target, Container source) {
+        for (MixinInfo info : target.mixins) {
+            if (info.container == source)
+                return true;
+        }
+        return false;
     }
 
     /**

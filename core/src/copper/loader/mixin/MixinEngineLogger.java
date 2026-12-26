@@ -1,6 +1,5 @@
 package copper.loader.mixin;
 
-import copper.loader.container.*;
 import copper.loader.util.*;
 import org.spongepowered.asm.logging.*;
 import org.spongepowered.asm.service.*;
@@ -14,8 +13,8 @@ import java.util.*;
  * characters in messages or stack traces are never misinterpreted as format specifiers.</p>
  */
 public class MixinEngineLogger extends LoggerAdapterAbstract {
-    private Map<Level, Log.Level> map;
-    private String prefix;
+    private final Map<Level, Log.Level> map;
+    private final String prefix;
 
     public MixinEngineLogger(String name) {
         super(name);
@@ -50,7 +49,7 @@ public class MixinEngineLogger extends LoggerAdapterAbstract {
             }
         }
         String formatted = formatMessage(text, args, argCount);
-        emit(lv, (Container) MixinScope.get(), formatted, trailing);
+        emit(lv, MixinScope.get(), formatted, trailing);
     }
 
     @Override
@@ -58,11 +57,11 @@ public class MixinEngineLogger extends LoggerAdapterAbstract {
         Log.Level lv = map.get(level);
         if (lv == null || lv.ordinal() > Log.getLevel().ordinal())
             return;
-        emit(lv, (Container) MixinScope.get(), message, t);
+        emit(lv, MixinScope.get(), message, t);
     }
 
-    private void emit(Log.Level lv, Container active, String message, Throwable t) {
-        String scopeId = active != null ? active.id : "global";
+    private void emit(Log.Level lv, IMixinScope active, String message, Throwable t) {
+        String scopeId = active != null && active.getName() != null ? active.getName() : "global";
         String out = message != null ? message : "";
         if (t != null) {
             StringWriter writer = new StringWriter();

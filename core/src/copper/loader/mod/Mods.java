@@ -1,12 +1,19 @@
 package copper.loader.mod;
 
 import copper.loader.*;
+import copper.loader.container.*;
 import copper.loader.container.info.*;
 import copper.loader.func.*;
+import copper.loader.mod.adapter.*;
+import copper.loader.mod.entrypoint.*;
+import copper.loader.mod.meta.*;
+import copper.loader.mod.mixin.*;
 import copper.loader.util.*;
+import copper.loader.version.*;
 import java.io.*;
-import java.lang.reflect.*;
+import java.nio.charset.*;
 import java.util.*;
+import java.util.function.*;
 
 /**
  * Manages mod discovery, topological ordering, dependency resolution,
@@ -14,15 +21,20 @@ import java.util.*;
  *
  * <p>Mods are scanned from two directories (Copper-native and standard Mindustry)
  * and sorted so that dependencies load before dependents. The Copper core mod is
- * always placed first.</p>
+ * always placed first. Language adapters and entrypoints are exposed directly via
+ * {@link #adapters} and {@link #entrypoints}.</p>
  */
 public class Mods {
-    private Map<String, Mod> mods;
-    private List<Mod> orderedMods;
-    private Map<String, Mod> pathMap;
-    private Map<ClassLoader, Mod> clMap;
-    private Map<String, LanguageAdapter> languageAdapters;
-    private EntrypointManager entrypointManager;
+    /** Registered language adapters available to loaded mods. */
+    public final LanguageAdapters adapters;
+    /** Entrypoint lookup, lazy instantiation, and invocation manager. */
+    public final Entrypoints entrypoints;
+
+    private final Map<String, Mod> mods;
+    private final List<Mod> orderedMods;
+    private final Map<String, Mod> pathMap;
+    private final Map<ClassLoader, Mod> clMap;
+    private Map<Mod, ModLoadMeta> loadMetas;
     private State state;
 
     public Mods() {
@@ -30,26 +42,10 @@ public class Mods {
         orderedMods = new ArrayList<>();
         pathMap = new HashMap<>();
         clMap = new HashMap<>();
-        languageAdapters = new LinkedHashMap<>();
-        languageAdapters.put(EntrypointDescriptor.DEFAULT_ADAPTER, LanguageAdapter.getDefault());
-        entrypointManager = new EntrypointManager(this::getLanguageAdapter);
+        loadMetas = new HashMap<>();
+        adapters = new LanguageAdapters();
+        entrypoints = new Entrypoints(Collections.unmodifiableList(orderedMods), adapters);
         state = State.None;
-    }
-
-    /**
-     * Looks up a registered {@link LanguageAdapter} by name (e.g. {@code "default"}, {@code "kotlin"}).
-     */
-    public LanguageAdapter getLanguageAdapter(String name) {
-        if (name == null || name.isEmpty())
-            return LanguageAdapter.getDefault();
-        return languageAdapters.get(name);
-    }
-
-    /**
-     * Returns an unmodifiable view of all registered language adapters.
-     */
-    public Map<String, LanguageAdapter> getLanguageAdapters() {
-        return Collections.unmodifiableMap(languageAdapters);
     }
 
     /**
@@ -89,81 +85,12 @@ public class Mods {
     }
 
     /**
-     * Returns whether any loaded mod declares an entrypoint under {@code key},
-     * without loading or instantiating any entrypoint classes.
-     */
-    public boolean hasEntrypoints(String key) {
-        return entrypointManager.hasEntrypoints(orderedMods, key);
-    }
-
-    /**
-     * Returns all entrypoint containers declared under {@code key} in mod load order.
-     * Entrypoint instances are created lazily on {@link EntrypointContainer#getEntrypoint()}.
-     */
-    public <T> List<EntrypointContainer<T>> getEntrypointContainers(String key, Class<T> type) {
-        return entrypointManager.getEntrypointContainers(orderedMods, key, type);
-    }
-
-    /**
-     * Returns all instantiated entrypoints declared under {@code key} in mod load order.
-     */
-    public <T> List<T> getEntrypoints(String key, Class<T> type) {
-        return entrypointManager.getEntrypoints(orderedMods, key, type);
-    }
-
-    /**
-     * Invokes {@code invoker} for every entrypoint declared under {@code key} in mod load order.
-     */
-    public <T> void invokeEntrypoints(String key, Class<T> type, Cons<T> invoker) {
-        entrypointManager.invokeEntrypoints(orderedMods, key, type, invoker);
-    }
-
-    /**
-     * Instantiates and registers all {@link LanguageAdapter}s declared by loaded mods.
-     */
-    private void initLanguageAdapters() {
-        Map<String, String> ownerMap = new HashMap<>();
-        ownerMap.put(EntrypointDescriptor.DEFAULT_ADAPTER, "loader");
-
-        for (Mod mod : orderedMods) {
-            if (mod.languageAdapters == null || mod.languageAdapters.isEmpty())
-                continue;
-            for (var entry : mod.languageAdapters.entrySet()) {
-                String name = entry.getKey();
-                String className = entry.getValue();
-                if (languageAdapters.containsKey(name)) {
-                    throw new RuntimeException("duplicate language adapter '" + name
-                            + "' declared by mod " + mod.id + " (already provided by " + ownerMap.get(name) + ")");
-                }
-                try {
-                    Class<?> clazz = mod.container.loadOwnClass(className);
-                    if (clazz == null)
-                        throw new RuntimeException("language adapter class not found: " + className);
-                    if (!LanguageAdapter.class.isAssignableFrom(clazz)) {
-                        throw new RuntimeException("language adapter class " + className
-                                + " does not implement " + LanguageAdapter.class.getName());
-                    }
-                    Constructor<?> ctor = clazz.getDeclaredConstructor();
-                    if (!Modifier.isPublic(ctor.getModifiers()) || !Modifier.isPublic(clazz.getModifiers()))
-                        ctor.setAccessible(true);
-                    LanguageAdapter adapter = (LanguageAdapter) ctor.newInstance();
-                    languageAdapters.put(name, adapter);
-                    ownerMap.put(name, mod.id);
-                } catch (Throwable e) {
-                    throw new RuntimeException("failed to initialize language adapter '" + name
-                            + "' from mod " + mod.id, e);
-                }
-            }
-        }
-    }
-
-    /**
      * Scans a folder for mod files and reads their metadata.
      *
      * @param folder      the folder to scan
-     * @param constructor factory that creates a {@link Mod} from a {@link File}
+     * @param constructor factory that creates a {@link Mod} from a {@link File} and {@link ModLoadMeta}
      */
-    private void readMod(File folder, Func<File, Mod> constructor) {
+    private void readMod(File folder, BiFunction<File, ModLoadMeta, Mod> constructor) {
         File[] files = folder.listFiles();
         if (files != null) {
             for (File file : files) {
@@ -171,7 +98,8 @@ public class Mods {
                 if (!fileName.endsWith(".jar") && !fileName.endsWith(".zip"))
                     continue;
                 try {
-                    Mod m = constructor.get(file);
+                    ModLoadMeta loadMeta = new ModLoadMeta();
+                    Mod m = constructor.apply(file, loadMeta);
                     if (mods.containsKey(m.id))
                         throw new RuntimeException("found duplicated mod: " + m.id);
                     // In vanilla mode only the hidden copper mods and vanilla Mindustry mods are loaded.
@@ -184,6 +112,8 @@ public class Mods {
                         continue;
                     mods.put(m.id, m);
                     pathMap.put(file.getAbsolutePath(), m);
+                    if (!(m instanceof MindustryMod))
+                        loadMetas.put(m, loadMeta);
                 } catch (Throwable e) {
                     Log.error("failed to read mod: " + file.getAbsolutePath());
                     Log.error(e);
@@ -263,8 +193,9 @@ public class Mods {
         for (Mod m : mods) {
             if (m instanceof MindustryMod)
                 continue;
-            inDegCnt.put(m, m.mixins.size());
-            for (var mixin : m.mixins) {
+            List<MixinDescriptor> mixins = loadMetas.get(m).mixins;
+            inDegCnt.put(m, mixins.size());
+            for (var mixin : mixins) {
                 if (!mixin.id.equals("mindustry") && !mixin.id.equals("loader") && !mixin.id.startsWith("mindustry:")) {
                     Mod target = this.mods.get(mixin.id);
                     if (target != null)
@@ -280,20 +211,158 @@ public class Mods {
     }
 
     /**
-     * Wires up container dependencies: every mod gets the Copper core mod,
-     * the game, and the loader as dependencies.
+     * Wires up container dependencies, conflicts, export/import rules, extensions, and mixin configs.
+     * Every mod receives the Copper core mod, the game, and the loader as base dependencies.
      */
     private void resolveMod() {
         DependencyInfo coreInfo = new DependencyInfo(mods.get("copper:core").container);
         DependencyInfo gameInfo = new DependencyInfo(Loader.game.container);
         DependencyInfo loaderInfo = new DependencyInfo(Loader.container);
-        eachMod(m -> {
+        Map<String, DependencyInfo> mdtDepCache = new HashMap<>();
+
+        for (Mod m : orderedMods) {
             if (!m.id.equals("copper:core"))
                 m.container.dependencies.add(coreInfo);
             m.container.dependencies.add(gameInfo);
             m.container.dependencies.add(loaderInfo);
-        });
-        eachMod(Mod::resolve);
+        }
+
+        for (Mod m : orderedMods) {
+            if (m instanceof MindustryMod) {
+                resolveMindustryMod(m, mdtDepCache);
+            } else {
+                resolveCopperMod(m, loadMetas.get(m));
+            }
+        }
+    }
+
+    /**
+     * Makes every other Mindustry mod visible to {@code mod}, replicating
+     * {@code mindustry.mod.ModClassLoader}.
+     */
+    private void resolveMindustryMod(Mod mod, Map<String, DependencyInfo> cache) {
+        for (Mod other : orderedMods) {
+            if (!(other instanceof MindustryMod) || other == mod)
+                continue;
+            DependencyInfo info = cache.computeIfAbsent(other.id, k -> {
+                DependencyInfo dep = new DependencyInfo(other.container);
+                dep.extraImport.addRule("include *");
+                return dep;
+            });
+            mod.container.dependencies.add(info);
+        }
+    }
+
+    /**
+     * Validates dependencies and conflicts, wires export/import rules and extensions,
+     * and attaches resolved mixin configs for a Copper-native mod.
+     */
+    private void resolveCopperMod(Mod mod, ModLoadMeta loadMeta) {
+        for (String rule : loadMeta.exportRules)
+            mod.container.export.addRule(rule);
+        for (String pkg : loadMeta.extensions)
+            mod.container.addExtension(pkg);
+
+        for (RelationDescriptor dep : mod.dependencies) {
+            if (dep.id.equals("mindustry")) {
+                if (!dep.version.check(Loader.game.version))
+                    throw new RuntimeException("game version is rejected by " + mod.id + " : " + Loader.game.version.toString());
+            } else if (dep.id.equals("loader")) {
+                if (!dep.version.check(Loader.version))
+                    throw new RuntimeException("loader version is rejected by " + mod.id + " : " + Loader.version.toString());
+            } else {
+                Mod o = mods.get(dep.id);
+                if (o == null)
+                    throw new RuntimeException("failed to find dependency for " + mod.id + " : " + dep.id);
+                if (!dep.version.check(o.version))
+                    throw new RuntimeException("dependency is not supported by " + mod.id + " : " + o.id + " " + o.version.toString());
+                // The core mod is added separately in resolveMod.
+                if (!o.id.equals("copper:core")) {
+                    DependencyInfo info = new DependencyInfo(o.container);
+                    List<String> rules = loadMeta.importRules.get(o.id);
+                    if (rules != null) {
+                        for (String rule : rules)
+                            info.extraImport.addRule(rule);
+                    }
+                    mod.container.dependencies.add(info);
+                }
+            }
+        }
+
+        // Auto-wire exported class visibility for optional entrypoint providers whose key
+        // starts with an installed mod's id ("author:mod" or "author:mod:subkey").
+        for (String key : mod.entrypoints.keySet()) {
+            String ownerId = extractNamespaceModId(key);
+            if (ownerId == null || ownerId.equals(mod.id) || ownerId.equals("copper:core"))
+                continue;
+            Mod owner = mods.get(ownerId);
+            if (owner != null && owner.container != null && !hasContainerDependency(mod.container, owner.container))
+                mod.container.dependencies.add(new DependencyInfo(owner.container));
+        }
+
+        for (RelationDescriptor con : loadMeta.conflicts) {
+            if (con.id.equals("mindustry")) {
+                if (con.version.check(Loader.game.version))
+                    throw new RuntimeException("game version is rejected by " + mod.id + " : " + Loader.game.version.toString());
+            } else if (con.id.equals("loader")) {
+                if (con.version.check(Loader.version))
+                    throw new RuntimeException("loader version is rejected by " + mod.id + " : " + Loader.version.toString());
+            } else {
+                Mod o = mods.get(con.id);
+                if (o == null)
+                    continue;
+                if (con.version.check(o.version))
+                    throw new RuntimeException("mod is conflict with " + mod.id + " : " + o.id + " " + o.version.toString());
+            }
+        }
+
+        for (var mixin : loadMeta.mixins) {
+            MixinContainer target = null;
+            Version version = null;
+            if (mixin.id.equals("mindustry")) {
+                target = Loader.game.container;
+                version = Loader.game.version;
+            } else {
+                Mod targetMod = mods.get(mixin.id);
+                if (targetMod != null) {
+                    target = targetMod.container;
+                    version = targetMod.version;
+                }
+            }
+            if (target == null) {
+                Log.warn("Failed to find mixin target for " + mod.id + " : " + mixin.id);
+                continue;
+            }
+
+            byte[] txtBytes = mod.container.resource.get("assets/copper/" + mixin.configPath);
+            if (txtBytes == null)
+                throw new RuntimeException("failed to find mixin config in copper assets of mod " + mod.id + " : " + mixin.configPath);
+            try {
+                Jval config = Jval.read(new String(txtBytes, StandardCharsets.UTF_8));
+                MixinInfo info = MixinConfigReaders.read(mod.container, version, config);
+                target.mixins.add(info);
+            } catch (Throwable e) {
+                throw new RuntimeException("failed to read mixin config in mod " + mod.id + " : " + mixin.configPath, e);
+            }
+        }
+    }
+
+    private static boolean hasContainerDependency(Container container, Container target) {
+        for (DependencyInfo info : container.dependencies) {
+            if (info.container == target)
+                return true;
+        }
+        return false;
+    }
+
+    private static String extractNamespaceModId(String key) {
+        if (key == null)
+            return null;
+        String[] parts = key.split(":", -1);
+        if (parts.length < 2)
+            return null;
+        String candidate = parts[0] + ":" + parts[1];
+        return MetaReaders.isValidModId(candidate) ? candidate : null;
     }
 
     /**
@@ -330,14 +399,16 @@ public class Mods {
 
     /**
      * Calls {@link Mod#init()} on every mod in load order, builds the classloader map,
-     * and initializes all declared {@link LanguageAdapter}s.
+     * initializes all declared {@link LanguageAdapter}s, and discards transient loading metadata.
      */
     public void init() {
         if (state != State.Read)
             return;
         eachMod(Mod::init);
         eachMod(m -> clMap.put(m.container.getClassLoader(), m));
-        initLanguageAdapters();
+        adapters.registerAll(orderedMods, loadMetas);
+        loadMetas.clear();
+        loadMetas = null;
         state = State.Initialised;
     }
 
@@ -352,12 +423,28 @@ public class Mods {
     }
 
     /**
-     * Calls {@link Mod#load()} on every mod in load order.
+     * Instantiates each Copper mod's main class via its configured {@link LanguageAdapter}.
      */
     public void load() {
         if (state != State.Bootstrapped)
             return;
-        eachMod(Mod::load);
+        for (Mod mod : orderedMods) {
+            if (mod instanceof MindustryMod || mod.instance != null)
+                continue;
+            try {
+                String adapterName = (mod.mainAdapter == null || mod.mainAdapter.isEmpty())
+                        ? LanguageAdapter.DEFAULT
+                        : mod.mainAdapter;
+                LanguageAdapter adapter = adapters.get(adapterName);
+                if (adapter == null)
+                    throw new RuntimeException("unknown language adapter for main class: " + adapterName);
+                mod.instance = adapter.create(mod, mod.main, Object.class);
+                if (mod.instance == null)
+                    throw new RuntimeException("language adapter '" + adapterName + "' returned null for main: " + mod.main);
+            } catch (Throwable e) {
+                throw new RuntimeException("failed to load mod: " + mod.id, e);
+            }
+        }
         state = State.Loaded;
     }
 

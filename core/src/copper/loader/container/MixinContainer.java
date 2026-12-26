@@ -383,16 +383,16 @@ public class MixinContainer extends Container {
      * public API free of Mixin-specific methods. Equality is defined by underlying container identity
      * so cache keys deduplicate across wrappers for the same container.
      */
-    private static final class ContainerScope implements IMixinScope {
+    private static final class ContainerScope implements MixinScopeProvider {
         private final Container container;
 
         ContainerScope(Container container) {
             this.container = container;
         }
 
-        static IMixinScope of(Container container) {
-            if (container instanceof MixinContainer mc && mc.mixinScope != null)
-                return mc.mixinScope;
+        static MixinScopeProvider of(Container container) {
+            if (container instanceof MixinContainer mc && mc.mixinScope instanceof MixinScopeProvider provider)
+                return provider;
             return new ContainerScope(container);
         }
 
@@ -402,14 +402,14 @@ public class MixinContainer extends Container {
         }
 
         @Override
-        public ScopedBytecode resolveBytecode(String name) {
+        public MixinScopeProvider.ScopedBytecode resolveBytecode(String name) {
             byte[] own = container.getOwnBytecode(name, false);
             if (own != null)
-                return new ScopedBytecode(own, this);
+                return new MixinScopeProvider.ScopedBytecode(own, this);
             AccessibleBytecode resolved = container.getAccessibleBytecode(name, false);
             if (resolved == null || resolved.bytecode == null)
                 return null;
-            return new ScopedBytecode(resolved.bytecode, of(resolved.container));
+            return new MixinScopeProvider.ScopedBytecode(resolved.bytecode, of(resolved.container));
         }
 
         @Override

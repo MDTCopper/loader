@@ -1,5 +1,6 @@
 package copper.loader.mixin;
 
+import org.objectweb.asm.*;
 import org.objectweb.asm.tree.*;
 import org.spongepowered.asm.launch.platform.container.*;
 import org.spongepowered.asm.logging.*;
@@ -45,16 +46,6 @@ public class MixinEngineService extends MixinServiceAbstract implements ITransfo
     }
 
     @Override
-    public IClassTracker getClassTracker() {
-        return null;
-    }
-
-    @Override
-    public IMixinAuditTrail getAuditTrail() {
-        return null;
-    }
-
-    @Override
     public String getSideName() {
         var game = copper.loader.Loader.game;
         return game != null && game.variant != null ? game.variant.sideName : "unknown";
@@ -73,7 +64,7 @@ public class MixinEngineService extends MixinServiceAbstract implements ITransfo
 
     @Override
     public Collection<String> getPlatformAgents() {
-        return Collections.singletonList("org.spongepowered.asm.launch.platform.MixinPlatformAgentDefault");
+        return Collections.emptyList();
     }
 
     @Override
@@ -109,6 +100,21 @@ public class MixinEngineService extends MixinServiceAbstract implements ITransfo
     }
 
     @Override
+    public ScopedClassNode getScopedClassNode(String name, IMixinScope fromScope, boolean runTransformers, int readerFlags)
+            throws ClassNotFoundException, IOException {
+        if (fromScope instanceof MixinScopeProvider provider) {
+            String dotName = name.replace('/', '.');
+            MixinScopeProvider.ScopedBytecode resolved = provider.resolveBytecode(dotName);
+            if (resolved != null && resolved.bytecode() != null) {
+                ClassNode node = new ClassNode();
+                new ClassReader(resolved.bytecode()).accept(node, readerFlags);
+                return new ScopedClassNode(node, resolved.scope());
+            }
+        }
+        throw new ClassNotFoundException(name);
+    }
+
+    @Override
     public URL[] getClassPath() {
         return new URL[0];
     }
@@ -120,21 +126,28 @@ public class MixinEngineService extends MixinServiceAbstract implements ITransfo
 
     @Override
     public Class<?> findClass(String name, boolean initialize) throws ClassNotFoundException {
+        return findClass(name, MixinScope.get(), initialize);
+    }
+
+    @Override
+    public Class<?> findClass(String name, IMixinScope scope, boolean initialize) throws ClassNotFoundException {
         try {
             return Class.forName(name, initialize, MixinEngine.class.getClassLoader());
         } catch (ClassNotFoundException e) {
             // a mixin's target class belongs to a scope, not to the engine's own classpath;
             // the hot swap agent needs it to redefine the target when a mixin is reloaded
-            IMixinScope active = MixinScope.get();
-            if (active != null) {
-                Class<?> clazz = active.findClass(name);
+            IMixinScope active = scope != null ? scope : MixinScope.get();
+            if (active instanceof MixinScopeProvider provider) {
+                Class<?> clazz = provider.findClass(name);
                 if (clazz != null)
                     return clazz;
             } else {
-                for (IMixinScope scope : MixinEngine.registeredScopes) {
-                    Class<?> clazz = scope.findOwnClass(name);
-                    if (clazz != null)
-                        return clazz;
+                for (IMixinScope registered : MixinEngine.registeredScopes) {
+                    if (registered instanceof MixinScopeProvider provider) {
+                        Class<?> clazz = provider.findOwnClass(name);
+                        if (clazz != null)
+                            return clazz;
+                    }
                 }
             }
             throw e;
@@ -143,24 +156,31 @@ public class MixinEngineService extends MixinServiceAbstract implements ITransfo
 
     @Override
     public Class<?> findPluginClass(String name, boolean initialize) throws ClassNotFoundException {
+        return findPluginClass(name, MixinScope.get(), initialize);
+    }
+
+    @Override
+    public Class<?> findPluginClass(String name, IMixinScope scope, boolean initialize) throws ClassNotFoundException {
         try {
             return Class.forName(name, initialize, MixinEngine.class.getClassLoader());
         } catch (ClassNotFoundException e) {
-            IMixinScope active = MixinScope.get();
-            if (active != null) {
-                Class<?> clazz = active.findPluginClass(name);
+            IMixinScope active = scope != null ? scope : MixinScope.get();
+            if (active instanceof MixinScopeProvider provider) {
+                Class<?> clazz = provider.findPluginClass(name);
                 if (clazz != null) {
                     if (initialize)
                         Class.forName(name, true, clazz.getClassLoader());
                     return clazz;
                 }
             } else {
-                for (IMixinScope scope : MixinEngine.registeredScopes) {
-                    Class<?> clazz = scope.findPluginClass(name);
-                    if (clazz != null) {
-                        if (initialize)
-                            Class.forName(name, true, clazz.getClassLoader());
-                        return clazz;
+                for (IMixinScope registered : MixinEngine.registeredScopes) {
+                    if (registered instanceof MixinScopeProvider provider) {
+                        Class<?> clazz = provider.findPluginClass(name);
+                        if (clazz != null) {
+                            if (initialize)
+                                Class.forName(name, true, clazz.getClassLoader());
+                            return clazz;
+                        }
                     }
                 }
             }

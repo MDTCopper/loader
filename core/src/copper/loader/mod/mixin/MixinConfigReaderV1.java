@@ -26,37 +26,30 @@ public class MixinConfigReaderV1 implements MixinConfigReader {
      */
     @Override
     public MixinInfo read(Container container, Version version, Jval obj) {
-        MixinInfo info = new MixinInfo();
         Jval rawMixins = obj.remove("mixins");
 
         if (rawMixins != null && !rawMixins.isNull()) {
             if (rawMixins.isArray()) {
-                Jval resolved = resolveArray(rawMixins, info.mixinNames);
-                obj.add("mixins", resolved);
+                obj.add("mixins", resolveArray(rawMixins));
             } else if (rawMixins.isObject()) {
                 Jval.JsonMap map = rawMixins.asObject();
                 if (isSideKeyed(map)) {
                     Jval resolvedSides = Jval.newObject();
                     for (var entry : map.entrySet()) {
                         String side = entry.getKey().trim();
-                        Jval resolvedSide = resolveSideEntry(entry.getValue(), version, info.mixinNames);
+                        Jval resolvedSide = resolveSideEntry(entry.getValue(), version);
                         if (!resolvedSide.asArray().isEmpty()) {
                             resolvedSides.add(side, resolvedSide);
                         }
                     }
                     obj.add("mixins", resolvedSides);
                 } else {
-                    Jval resolved = resolveVersionFiltered(map, version, info.mixinNames);
-                    obj.add("mixins", resolved);
+                    obj.add("mixins", resolveVersionFiltered(map, version));
                 }
             }
         }
 
-        // attach the owning container, the final config json, and the optional mixin package
-        info.container = container;
-        info.config = obj.toString(Jval.Jformat.plain);
-        info.packageName = obj.getString("package", null);
-        return info;
+        return new MixinInfo(container, obj.toString(Jval.Jformat.plain));
     }
 
     private static boolean isSideKeyed(Jval.JsonMap map) {
@@ -71,33 +64,33 @@ public class MixinConfigReaderV1 implements MixinConfigReader {
         return true;
     }
 
-    private static Jval resolveSideEntry(Jval value, Version version, List<String> allMixinNames) {
+    private static Jval resolveSideEntry(Jval value, Version version) {
         if (value == null || value.isNull()) {
             return Jval.newArray();
         }
         if (value.isString()) {
             Jval out = Jval.newArray();
-            addUnique(out, value, allMixinNames);
+            addUnique(out, value);
             return out;
         }
         if (value.isArray()) {
-            return resolveArray(value, allMixinNames);
+            return resolveArray(value);
         }
         if (value.isObject()) {
-            return resolveVersionFiltered(value.asObject(), version, allMixinNames);
+            return resolveVersionFiltered(value.asObject(), version);
         }
         throw new IllegalArgumentException("Unsupported mixin entry type: " + value.getType());
     }
 
-    private static Jval resolveArray(Jval array, List<String> allMixinNames) {
+    private static Jval resolveArray(Jval array) {
         Jval out = Jval.newArray();
         for (var v : array.asArray()) {
-            addUnique(out, v, allMixinNames);
+            addUnique(out, v);
         }
         return out;
     }
 
-    private static Jval resolveVersionFiltered(Jval.JsonMap map, Version version, List<String> allMixinNames) {
+    private static Jval resolveVersionFiltered(Jval.JsonMap map, Version version) {
         Jval out = Jval.newArray();
         for (var entry : map.entrySet()) {
             String ver = entry.getKey().trim();
@@ -107,23 +100,19 @@ public class MixinConfigReaderV1 implements MixinConfigReader {
                 Jval value = entry.getValue();
                 if (value.isArray()) {
                     for (var v : value.asArray()) {
-                        addUnique(out, v, allMixinNames);
+                        addUnique(out, v);
                     }
                 } else if (!value.isNull()) {
-                    addUnique(out, value, allMixinNames);
+                    addUnique(out, value);
                 }
             }
         }
         return out;
     }
 
-    private static void addUnique(Jval targetArray, Jval value, List<String> allMixinNames) {
+    private static void addUnique(Jval targetArray, Jval value) {
         if (!targetArray.asArray().contains(value)) {
             targetArray.add(value);
-        }
-        String name = value.asString();
-        if (!allMixinNames.contains(name)) {
-            allMixinNames.add(name);
         }
     }
 }

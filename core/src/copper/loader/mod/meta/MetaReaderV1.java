@@ -1,6 +1,8 @@
 package copper.loader.mod.meta;
 
 import copper.loader.mod.*;
+import copper.loader.mod.adapter.*;
+import copper.loader.mod.entrypoint.*;
 import copper.loader.util.*;
 import copper.loader.version.*;
 import java.util.*;
@@ -9,25 +11,8 @@ import java.util.*;
  * V1 format reader for Copper mod metadata ({@code copper.mod.json} / {@code copper.mod.hjson}).
  */
 public class MetaReaderV1 implements MetaReader {
-    /**
-     * Validates that {@code id} is a legal Copper mod id ({@code author:modname}),
-     * with exactly one colon, non-empty segments, no spaces/dots/hyphens/commas,
-     * and not reserved by {@code mindustry} or {@code loader}.
-     */
-    public static boolean isValidModId(String id) {
-        if (id == null || id.isEmpty())
-            return false;
-        String[] parts = id.split(":", -1);
-        if (parts.length != 2 || parts[0].isEmpty() || parts[1].isEmpty())
-            return false;
-        if (id.contains(" ") || id.contains(".") || id.contains("-") || id.contains(","))
-            return false;
-        if (id.startsWith("mindustry:") || id.equals("mindustry") || id.startsWith("loader:") || id.equals("loader"))
-            return false;
-        return true;
-    }
-
-    public void read(Mod mod, Jval obj) {
+    @Override
+    public void read(Mod mod, ModLoadMeta loadMeta, Jval obj) {
         Jval.JsonMap meta = obj.asObject();
 
         // ── Required fields ────────────────────────────────────────────
@@ -37,20 +22,20 @@ public class MetaReaderV1 implements MetaReader {
         mod.author = meta.get("author").asString();
         mod.version = new SemanticVersion(meta.get("version").asString());
 
-        if (!isValidModId(mod.id))
+        if (!MetaReaders.isValidModId(mod.id))
             throw new RuntimeException("invalid copper mod id: " + mod.id);
 
         Jval mainVal = meta.get("main");
         if (mainVal == null)
             throw new RuntimeException("missing copper main class in mod " + mod.id);
         if (mainVal.isString()) {
-            mod.mainAdapter = EntrypointDescriptor.DEFAULT_ADAPTER;
+            mod.mainAdapter = LanguageAdapter.DEFAULT;
             mod.main = mainVal.asString().trim();
         } else if (mainVal.isObject()) {
             Jval.JsonMap mainObj = mainVal.asObject();
             String adapter = mainObj.containsKey("adapter")
                     ? mainObj.get("adapter").asString().trim()
-                    : EntrypointDescriptor.DEFAULT_ADAPTER;
+                    : LanguageAdapter.DEFAULT;
             if (adapter.isEmpty())
                 throw new RuntimeException("empty main adapter in mod " + mod.id);
             if (!mainObj.containsKey("value") || !mainObj.get("value").isString())
@@ -63,7 +48,7 @@ public class MetaReaderV1 implements MetaReader {
 
         if (mod.main.isEmpty())
             throw new RuntimeException("empty copper main class in mod " + mod.id);
-        if (EntrypointDescriptor.DEFAULT_ADAPTER.equals(mod.mainAdapter)) {
+        if (LanguageAdapter.DEFAULT.equals(mod.mainAdapter)) {
             validateDefaultDefinition(mod.id, "main", mod.main);
             int sep = mod.main.indexOf("::");
             String className = sep < 0 ? mod.main : mod.main.substring(0, sep);
@@ -88,7 +73,7 @@ public class MetaReaderV1 implements MetaReader {
                 throw new RuntimeException("invalid custom metadata in mod " + mod.id + " : expected an object");
             for (var entry : customVal.asObject().entrySet()) {
                 String namespace = entry.getKey().trim();
-                if (!isValidModId(namespace)) {
+                if (!MetaReaders.isValidModId(namespace)) {
                     throw new RuntimeException("invalid custom metadata namespace in mod " + mod.id
                             + " : " + entry.getKey() + " (expected 'author:modname')");
                 }
@@ -104,7 +89,7 @@ public class MetaReaderV1 implements MetaReader {
                 String adapterName = entry.getKey().trim();
                 if (adapterName.isEmpty())
                     throw new RuntimeException("empty language adapter name in mod " + mod.id);
-                if (EntrypointDescriptor.DEFAULT_ADAPTER.equals(adapterName))
+                if (LanguageAdapter.DEFAULT.equals(adapterName))
                     throw new RuntimeException("cannot override reserved language adapter 'default' in mod " + mod.id);
                 Jval val = entry.getValue();
                 if (!val.isString())
@@ -112,7 +97,7 @@ public class MetaReaderV1 implements MetaReader {
                 String className = val.asString().trim();
                 if (className.isEmpty() || containsWhitespace(className))
                     throw new RuntimeException("invalid language adapter class for '" + adapterName + "' in mod " + mod.id + " : " + className);
-                mod.languageAdapters.put(adapterName, className);
+                loadMeta.languageAdapters.put(adapterName, className);
             }
         }
 
@@ -143,15 +128,15 @@ public class MetaReaderV1 implements MetaReader {
         if (meta.containsKey("dependencies"))
             mod.dependencies.addAll(parseModDescriptors(meta.get("dependencies").asObject()));
         if (meta.containsKey("conflicts"))
-            mod.conflicts.addAll(parseModDescriptors(meta.get("conflicts").asObject()));
+            loadMeta.conflicts.addAll(parseModDescriptors(meta.get("conflicts").asObject()));
 
         if (meta.containsKey("exports")) {
             // Export rules matched top to bottom; system auto-appends "include author.modname.*"
             Jval.JsonArray exports = meta.get("exports").asArray();
             for (var item : exports)
-                mod.exportRules.add(item.asString());
+                loadMeta.exportRules.add(item.asString());
         }
-        mod.exportRules.add("include " + mod.id.replace(':', '.') + ".*");
+        loadMeta.exportRules.add("include " + mod.id.replace(':', '.') + ".*");
 
         if (meta.containsKey("imports")) {
             // Import rules matched top to bottom for each dependency mod
@@ -165,7 +150,7 @@ public class MetaReaderV1 implements MetaReader {
                     for (var item : val.asArray())
                         arr.add(item.asString());
                 }
-                mod.importRules.put(entry.getKey(), arr);
+                loadMeta.importRules.put(entry.getKey(), arr);
             }
         }
 
@@ -181,7 +166,7 @@ public class MetaReaderV1 implements MetaReader {
                     pkg = pkg.substring(0, pkg.length() - 1);
                 if (pkg.isEmpty() || containsWhitespace(pkg) || pkg.contains("/") || pkg.contains("*"))
                     throw new RuntimeException("invalid extension package in mod " + mod.id + " : " + item.asString());
-                mod.extensions.add(pkg);
+                loadMeta.extensions.add(pkg);
             }
         }
 
@@ -194,13 +179,13 @@ public class MetaReaderV1 implements MetaReader {
                 MixinDescriptor desc = new MixinDescriptor();
                 desc.id = id;
                 desc.configPath = conf.asString();
-                mod.mixins.add(desc);
+                loadMeta.mixins.add(desc);
             }
         }
     }
 
     private static EntrypointDescriptor parseEntrypointDescriptor(String modId, String key, Jval item) {
-        String adapter = EntrypointDescriptor.DEFAULT_ADAPTER;
+        String adapter = LanguageAdapter.DEFAULT;
         String value;
         if (item.isString()) {
             value = item.asString().trim();
@@ -226,7 +211,7 @@ public class MetaReaderV1 implements MetaReader {
                     + "' in mod " + modId + " : expected string or object");
         }
 
-        if (EntrypointDescriptor.DEFAULT_ADAPTER.equals(adapter)) {
+        if (LanguageAdapter.DEFAULT.equals(adapter)) {
             validateDefaultDefinition(modId, key, value);
         } else if (value.isEmpty()) {
             throw new RuntimeException("empty entrypoint definition for key '" + key + "' in mod " + modId);

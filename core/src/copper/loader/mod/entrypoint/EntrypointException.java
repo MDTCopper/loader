@@ -1,4 +1,4 @@
-package copper.loader.mod;
+package copper.loader.mod.entrypoint;
 
 /**
  * Thrown when loading, instantiating, or invoking a mod entrypoint fails.

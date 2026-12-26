@@ -1,4 +1,4 @@
-package copper.loader.mod;
+package copper.loader.mod.adapter;
 
 /**
  * Thrown by a {@link LanguageAdapter} when resolving or instantiating a mod main class or entrypoint fails.

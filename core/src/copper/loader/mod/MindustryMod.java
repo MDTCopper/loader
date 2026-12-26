@@ -1,12 +1,9 @@
 package copper.loader.mod;
 
-import copper.loader.*;
-import copper.loader.container.info.*;
 import copper.loader.util.*;
 import copper.loader.version.*;
 import java.io.*;
 import java.nio.charset.*;
-import java.util.*;
 
 /**
  * Represents a standard Mindustry mod (loaded from {@code mod.json}, {@code mod.hjson},
@@ -19,14 +16,13 @@ import java.util.*;
 public class MindustryMod extends Mod {
     private static final String[] metaFiles
             = {"mod.json", "mod.hjson", "plugin.json", "plugin.hjson"};
-    private static final Map<String, DependencyInfo> dependencyInfoCache = new HashMap<>();
 
-    MindustryMod(File baseFile) {
-        super(baseFile);
+    MindustryMod(File baseFile, ModLoadMeta loadMeta) {
+        super(baseFile, loadMeta);
     }
 
     @Override
-    protected void loadMeta() {
+    protected void loadMeta(ModLoadMeta loadMeta) {
         try {
             byte[] metaContent = null;
             for (String name : metaFiles) {
@@ -82,28 +78,4 @@ public class MindustryMod extends Mod {
     /** No-op: Bootstrap method is only for copper mods. */
     @Override
     void bootstrap() {}
-
-    /** No-op: Mindustry mods are loaded by the game itself. */
-    @Override
-    void load() {}
-
-    /**
-     * Makes every other Mindustry mod visible to this mod.
-     * This replicates the behaviour of {@code mindustry.mod.ModClassLoader}.
-     */
-    @Override
-    void resolve() {
-        Loader.mods.eachMod(m -> {
-            if (!(m instanceof MindustryMod) || m.id.equals(this.id))
-                return;
-            DependencyInfo info = dependencyInfoCache.get(m.id);
-            if (info == null) {
-                info = new DependencyInfo();
-                info.container = m.container;
-                info.extraImport.addRule("include *");
-                dependencyInfoCache.put(m.id, info);
-            }
-            container.dependencies.add(info);
-        });
-    }
 }
