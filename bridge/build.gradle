@@ -1,0 +1,18 @@
+apply plugin: 'java-library'
+
+sourceSets {
+    main {
+        java.srcDirs = ["src"]
+    }
+}
+
+dependencies {
+    compileOnly project(":standalone")
+}
+
+jar {
+    // The bridge names this class on its own command line; the manifest is for running it by hand.
+    manifest {
+        attributes 'Main-Class': 'copper.wrapper.Main'
+    }
+}

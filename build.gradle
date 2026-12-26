@@ -148,3 +148,30 @@ subprojects {
         }
     }
 }
+
+// Release artifact: merges standalone (fat jar + core-mod.jar) and bridge into a single loader-<version>.jar.
+tasks.register('loaderJar', Jar) {
+    dependsOn(':standalone:jar', ':bridge:jar')
+
+    destinationDirectory.set(layout.buildDirectory.dir('libs'))
+    archiveBaseName.set('loader')
+    archiveVersion.set(loaderVersion)
+
+    manifest {
+        attributes(
+            'Main-Class': 'copper.standalone.Launcher',
+            'Premain-Class': 'copper.standalone.Agent',
+            'Launcher-Agent-Class': 'copper.standalone.Agent',
+            'Can-Redefine-Classes': true,
+            'Can-Retransform-Classes': true
+        )
+    }
+
+    from(project(':standalone').tasks.named('jar').map { zipTree(it.archiveFile) }) {
+        exclude 'META-INF/MANIFEST.MF'
+    }
+    from(project(':bridge').tasks.named('jar').map { zipTree(it.archiveFile) }) {
+        exclude 'META-INF/MANIFEST.MF'
+    }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
