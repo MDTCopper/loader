@@ -1,13 +1,15 @@
-package copper.loader.mixin;
+package copper.loader.hotswap;
 
 import copper.loader.*;
 import copper.loader.container.*;
 import copper.loader.container.info.*;
 import copper.loader.container.resource.*;
 import copper.loader.func.*;
+import copper.loader.mixin.*;
 import copper.loader.mod.*;
 import copper.loader.util.*;
 import org.spongepowered.asm.service.*;
+import org.spongepowered.tools.agent.MixinAgent;
 import java.io.*;
 import java.lang.instrument.*;
 import java.security.*;
@@ -15,10 +17,10 @@ import java.util.*;
 import java.util.concurrent.*;
 
 /**
- * Bridge to the SpongePowered Mixin hot swap agent, managing per-container
- * redefine/remixin policies and mod debug attachment on the shared global engine.
+ * JVM hot-swap and mod debug coordinator bridging {@link Instrumentation}, container
+ * redefine/remixin policies, and SpongePowered's {@link MixinAgent}.
  */
-public class MixinAgent {
+public class HotSwapAgent {
     private static class AgentPolicy {
         MixinContainer container;
         boolean allowRedefine;
@@ -36,11 +38,11 @@ public class MixinAgent {
     private static Instrumentation instrumentation;
     private static Mod debugMod;
 
-    private MixinAgent() {}
+    private HotSwapAgent() {}
 
     /** Stores the JVM {@link Instrumentation} handle supplied by the host agent entry point. */
     public static void init(Instrumentation instrumentation) {
-        MixinAgent.instrumentation = instrumentation;
+        HotSwapAgent.instrumentation = instrumentation;
     }
 
     /**
@@ -67,7 +69,7 @@ public class MixinAgent {
     }
 
     /**
-     * Hands the instrumentation to the mixin agent for every container that can be redefined.
+     * Hands the instrumentation to the hot swap agent for every container that can be redefined.
      *
      * <p>Runs after {@code Loader.launch()}: containers register with the mixin engine there, and
      * there is nothing to set up on a container before that.</p>
@@ -141,7 +143,7 @@ public class MixinAgent {
                 public byte[] transform(ClassLoader loader, String className, Class<?> classBeingRedefined, ProtectionDomain protectionDomain, byte[] classfileBuffer) throws IllegalClassFormatException {
                     if (loader == null || className == null)
                         return classfileBuffer;
-                    if (org.spongepowered.tools.agent.MixinAgent.isReApplying())
+                    if (MixinAgent.isReApplying())
                         return classfileBuffer;
                     AgentPolicy policy = policies.get(loader);
                     if (policy != null) {
@@ -175,8 +177,8 @@ public class MixinAgent {
                             IMixinScope prev = MixinScope.push(p.container.getMixinScope());
                             try {
                                 byte[] res = target.transform(loader, className, classBeingRedefined, protectionDomain, classfileBuffer);
-                                if (res == org.spongepowered.tools.agent.MixinAgent.ERROR_BYTECODE
-                                        || Arrays.equals(res, org.spongepowered.tools.agent.MixinAgent.ERROR_BYTECODE)) {
+                                if (res == MixinAgent.ERROR_BYTECODE
+                                        || Arrays.equals(res, MixinAgent.ERROR_BYTECODE)) {
                                     failed = true;
                                 } else if (res != null) {
                                     result = res;
@@ -186,7 +188,7 @@ public class MixinAgent {
                             }
                         }
                         if (failed)
-                            return org.spongepowered.tools.agent.MixinAgent.ERROR_BYTECODE;
+                            return MixinAgent.ERROR_BYTECODE;
                         return result != null ? result : getStubClassBytecode(classBeingRedefined);
                     } else {
                         return classfileBuffer;
@@ -207,21 +209,21 @@ public class MixinAgent {
      * re-apply mixins to every class the JVM redefines.</p>
      */
     static synchronized void setup(Instrumentation instrumentation, Func<ClassFileTransformer, ClassFileTransformer> wrapper) {
-        if (setup || !MixinEngine.started)
+        if (setup || !MixinEngine.isStarted())
             return;
-        var wrapped = new MixinInstrumentation(instrumentation, wrapper);
-        org.spongepowered.tools.agent.MixinAgent.init(wrapped);
+        var wrapped = new HotSwapInstrumentation(instrumentation, wrapper);
+        MixinAgent.init(wrapped);
         setup = true;
     }
 
     /** Bytecode of the stub the framework defines for a mixin class; {@code null} when the class is not a mixin. */
     public static byte[] getStubClassBytecode(Class<?> clazz) {
-        return org.spongepowered.tools.agent.MixinAgent.getStubClassBytecode(clazz);
+        return MixinAgent.getStubClassBytecode(clazz);
     }
 
     /** The loader the framework defines its stub mixin classes in. */
     public static ClassLoader getStubLoader() {
-        return org.spongepowered.tools.agent.MixinAgent.getClassLoader();
+        return MixinAgent.getClassLoader();
     }
 
     /**

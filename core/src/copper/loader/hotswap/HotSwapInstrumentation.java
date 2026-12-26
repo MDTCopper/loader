@@ -1,23 +1,22 @@
-package copper.loader.mixin;
+package copper.loader.hotswap;
 
 import copper.loader.func.*;
 import java.lang.instrument.*;
-import java.security.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.jar.*;
 
 /**
- * Instrumentation handed to the framework's hot swap agent: a registered transformer is replaced by
- * the wrapper of the container, which decides whether the agent may transform a redefined class.
- * Removal goes through the wrapper, the instance the JVM knows.
+ * Package-private {@link Instrumentation} proxy handed to SpongePowered's hot swap agent:
+ * every registered transformer is wrapped by container policy, and removal unwraps back to
+ * the instance registered with the JVM.
  */
-public class MixinInstrumentation implements Instrumentation {
+class HotSwapInstrumentation implements Instrumentation {
     private Instrumentation target;
     private Func<ClassFileTransformer, ClassFileTransformer> wrapper;
     private Map<ClassFileTransformer, ClassFileTransformer> transformerWrapperMap;
 
-    public MixinInstrumentation(Instrumentation instrumentation, Func<ClassFileTransformer, ClassFileTransformer> wrapper) {
+    HotSwapInstrumentation(Instrumentation instrumentation, Func<ClassFileTransformer, ClassFileTransformer> wrapper) {
         target = instrumentation;
         this.wrapper = wrapper;
         transformerWrapperMap = new ConcurrentHashMap<>();
@@ -37,8 +36,8 @@ public class MixinInstrumentation implements Instrumentation {
 
     @Override
     public boolean removeTransformer(ClassFileTransformer transformer) {
-        ClassFileTransformer wrapper = transformerWrapperMap.get(transformer);
-        boolean success = wrapper != null && target.removeTransformer(wrapper);
+        ClassFileTransformer wrapped = transformerWrapperMap.get(transformer);
+        boolean success = wrapped != null && target.removeTransformer(wrapped);
         if (success)
             transformerWrapperMap.remove(transformer);
         return success;

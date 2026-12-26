@@ -1,6 +1,7 @@
 package copper.standalone;
 
 import copper.loader.*;
+import copper.loader.hotswap.*;
 import copper.loader.mixin.*;
 import copper.loader.mod.*;
 import copper.loader.util.*;
@@ -62,8 +63,8 @@ public class Launcher {
                 System.exit(0);
             }
 
-            if (MixinAgent.isAttached())
-                MixinAgent.launchDebug();
+            if (HotSwapAgent.isAttached())
+                HotSwapAgent.launchDebug();
 
             Log.info("Launching game.");
             Loader.mods.bootstrap();
@@ -93,20 +94,20 @@ public class Launcher {
                 File cp = new File(parser.getOptionValue("mod-debug-classpath"));
                 Mod mod = Loader.mods.getModByFile(jar);
                 if (mod == null) {
-                    MixinAgent.dispose();
+                    HotSwapAgent.dispose();
                     Log.warn("the mod requested to debug is not loaded by loader, ignoring mod debug request");
                 } else {
-                    MixinAgent.attachDebug(mod, cp);
+                    HotSwapAgent.attachDebug(mod, cp);
                 }
             } else {
-                MixinAgent.dispose();
+                HotSwapAgent.dispose();
                 Log.warn("no mod debug classpath is provided, ignoring mod debug request");
             }
         } else if (parser.hasOption("mod-debug-classpath")) {
-            MixinAgent.dispose();
+            HotSwapAgent.dispose();
             Log.warn("no mod debug jar is provided, ignoring mod debug request");
         } else {
-            MixinAgent.dispose();
+            HotSwapAgent.dispose();
         }
     }
 

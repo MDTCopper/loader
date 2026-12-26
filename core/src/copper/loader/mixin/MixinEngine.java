@@ -34,6 +34,11 @@ public class MixinEngine {
         return instance;
     }
 
+    /** Returns whether the global mixin engine has completed bootstrap. */
+    public static boolean isStarted() {
+        return started;
+    }
+
     /** Returns whether {@code scope} participates in the mixin engine (as a target or mixin source). */
     public boolean isRegistered(IMixinScope scope) {
         return scope != null && registeredScopes.contains(scope);

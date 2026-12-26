@@ -416,7 +416,13 @@ public class Mods {
             return;
         eachMod(m -> handlerOf(m).init(m));
         eachMod(m -> clMap.put(m.container.getClassLoader(), m));
-        adapters.registerAll(orderedMods, loadMetas);
+        for (Mod mod : orderedMods) {
+            ModLoadMeta meta = loadMetas.get(mod);
+            if (meta == null || meta.languageAdapters.isEmpty())
+                continue;
+            for (var entry : meta.languageAdapters.entrySet())
+                adapters.register(mod, entry.getKey(), entry.getValue());
+        }
         loadMetas.clear();
         loadMetas = null;
         state = State.Initialised;

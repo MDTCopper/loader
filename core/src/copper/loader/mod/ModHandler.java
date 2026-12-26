@@ -1,7 +1,7 @@
 package copper.loader.mod;
 
 import copper.loader.*;
-import copper.loader.mod.adapter.*;
+import copper.loader.mod.meta.*;
 import java.io.*;
 
 /**

@@ -1,5 +1,6 @@
 package copper.loader.mod;
 
+import copper.loader.mod.meta.*;
 import copper.loader.util.*;
 import copper.loader.version.*;
 import java.nio.charset.*;

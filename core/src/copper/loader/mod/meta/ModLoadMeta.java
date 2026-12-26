@@ -1,11 +1,12 @@
-package copper.loader.mod;
+package copper.loader.mod.meta;
 
+import copper.loader.mod.*;
 import java.util.*;
 
 /**
- * Transient loading-phase metadata populated while reading {@code copper.mod.json} /
- * {@code copper.mod.hjson}, consumed during {@link Mods#read()} and {@link Mods#init()},
- * and discarded once all containers and language adapters are initialized.
+ * Transient loading-phase metadata populated by versioned {@link MetaReader}s while reading
+ * {@code copper.mod.json} / {@code copper.mod.hjson}, consumed during {@link Mods#read()}
+ * and {@link Mods#init()}, and discarded once containers and language adapters are initialized.
  */
 public final class ModLoadMeta {
     /** Declared conflict descriptors. */
