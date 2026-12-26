@@ -13,7 +13,6 @@ import copper.loader.version.*;
 import java.io.*;
 import java.nio.charset.*;
 import java.util.*;
-import java.util.function.*;
 
 /**
  * Manages mod discovery, topological ordering, dependency resolution,
@@ -25,6 +24,17 @@ import java.util.function.*;
  * {@link #adapters} and {@link #entrypoints}.</p>
  */
 public class Mods {
+    private static final EnumMap<Mod.Type, ModHandler> HANDLERS = new EnumMap<>(Mod.Type.class);
+
+    static {
+        HANDLERS.put(Mod.Type.COPPER, CopperModHandler.INSTANCE);
+        HANDLERS.put(Mod.Type.MINDUSTRY, MindustryModHandler.INSTANCE);
+    }
+
+    private static ModHandler handlerOf(Mod mod) {
+        return HANDLERS.get(mod.type);
+    }
+
     /** Registered language adapters available to loaded mods. */
     public final LanguageAdapters adapters;
     /** Entrypoint lookup, lazy instantiation, and invocation manager. */
@@ -87,10 +97,10 @@ public class Mods {
     /**
      * Scans a folder for mod files and reads their metadata.
      *
-     * @param folder      the folder to scan
-     * @param constructor factory that creates a {@link Mod} from a {@link File} and {@link ModLoadMeta}
+     * @param folder  the folder to scan
+     * @param handler the {@link ModHandler} for the mod format in {@code folder}
      */
-    private void readMod(File folder, BiFunction<File, ModLoadMeta, Mod> constructor) {
+    private void readMod(File folder, ModHandler handler) {
         File[] files = folder.listFiles();
         if (files != null) {
             for (File file : files) {
@@ -99,12 +109,12 @@ public class Mods {
                     continue;
                 try {
                     ModLoadMeta loadMeta = new ModLoadMeta();
-                    Mod m = constructor.apply(file, loadMeta);
+                    Mod m = handler.read(file, loadMeta);
                     if (mods.containsKey(m.id))
                         throw new RuntimeException("found duplicated mod: " + m.id);
                     // In vanilla mode only the hidden copper mods and vanilla Mindustry mods are loaded.
                     if (Loader.vars.vanillaMode) {
-                        if (!(m instanceof MindustryMod) && !m.hidden && !m.id.equals("copper:core"))
+                        if (!m.isVanilla() && !m.hidden && !m.id.equals("copper:core"))
                             continue;
                     }
                     // Skip non-java mods
@@ -112,7 +122,7 @@ public class Mods {
                         continue;
                     mods.put(m.id, m);
                     pathMap.put(file.getAbsolutePath(), m);
-                    if (!(m instanceof MindustryMod))
+                    if (!m.isVanilla())
                         loadMetas.put(m, loadMeta);
                 } catch (Throwable e) {
                     Log.error("failed to read mod: " + file.getAbsolutePath());
@@ -131,7 +141,7 @@ public class Mods {
 
         var mods = this.mods.values().toArray(Mod[]::new);
         for (Mod m : mods)
-            if (m instanceof MindustryMod)
+            if (m.isVanilla())
                 orderedMods.add(m);
         int mdtModCnt = orderedMods.size();
 
@@ -169,7 +179,7 @@ public class Mods {
         };
 
         for (Mod m : mods) {
-            if (m instanceof MindustryMod)
+            if (m.isVanilla())
                 continue;
             inDegCnt.put(m, m.dependencies.size());
             for (var info : m.dependencies) {
@@ -191,7 +201,7 @@ public class Mods {
         inDegCnt.clear();
         outDeg.clear();
         for (Mod m : mods) {
-            if (m instanceof MindustryMod)
+            if (m.isVanilla())
                 continue;
             List<MixinDescriptor> mixins = loadMetas.get(m).mixins;
             inDegCnt.put(m, mixins.size());
@@ -228,7 +238,7 @@ public class Mods {
         }
 
         for (Mod m : orderedMods) {
-            if (m instanceof MindustryMod) {
+            if (m.isVanilla()) {
                 resolveMindustryMod(m, mdtDepCache);
             } else {
                 resolveCopperMod(m, loadMetas.get(m));
@@ -242,7 +252,7 @@ public class Mods {
      */
     private void resolveMindustryMod(Mod mod, Map<String, DependencyInfo> cache) {
         for (Mod other : orderedMods) {
-            if (!(other instanceof MindustryMod) || other == mod)
+            if (!other.isVanilla() || other == mod)
                 continue;
             DependencyInfo info = cache.computeIfAbsent(other.id, k -> {
                 DependencyInfo dep = new DependencyInfo(other.container);
@@ -375,8 +385,8 @@ public class Mods {
             Log.info("Running under vanilla mode.");
 
         Loader.platform.extractCoreMod();
-        readMod(Loader.vars.copperModFolder, Mod::new);
-        readMod(Loader.vars.gameModFolder, MindustryMod::new);
+        readMod(Loader.vars.copperModFolder, CopperModHandler.INSTANCE);
+        readMod(Loader.vars.gameModFolder, MindustryModHandler.INSTANCE);
 
         Mod core = mods.get("copper:core");
         if (core == null)
@@ -398,13 +408,13 @@ public class Mods {
     }
 
     /**
-     * Calls {@link Mod#init()} on every mod in load order, builds the classloader map,
+     * Initializes every mod container in load order, builds the classloader map,
      * initializes all declared {@link LanguageAdapter}s, and discards transient loading metadata.
      */
     public void init() {
         if (state != State.Read)
             return;
-        eachMod(Mod::init);
+        eachMod(m -> handlerOf(m).init(m));
         eachMod(m -> clMap.put(m.container.getClassLoader(), m));
         adapters.registerAll(orderedMods, loadMetas);
         loadMetas.clear();
@@ -413,12 +423,12 @@ public class Mods {
     }
 
     /**
-     * Calls {@link Mod#bootstrap()} on every mod in load order.
+     * Invokes pre-launch bootstrap hooks on every mod in load order.
      */
     public void bootstrap() {
         if (state != State.Initialised)
             return;
-        eachMod(Mod::bootstrap);
+        eachMod(m -> handlerOf(m).bootstrap(m));
         state = State.Bootstrapped;
     }
 
@@ -428,23 +438,7 @@ public class Mods {
     public void load() {
         if (state != State.Bootstrapped)
             return;
-        for (Mod mod : orderedMods) {
-            if (mod instanceof MindustryMod || mod.instance != null)
-                continue;
-            try {
-                String adapterName = (mod.mainAdapter == null || mod.mainAdapter.isEmpty())
-                        ? LanguageAdapter.DEFAULT
-                        : mod.mainAdapter;
-                LanguageAdapter adapter = adapters.get(adapterName);
-                if (adapter == null)
-                    throw new RuntimeException("unknown language adapter for main class: " + adapterName);
-                mod.instance = adapter.create(mod, mod.main, Object.class);
-                if (mod.instance == null)
-                    throw new RuntimeException("language adapter '" + adapterName + "' returned null for main: " + mod.main);
-            } catch (Throwable e) {
-                throw new RuntimeException("failed to load mod: " + mod.id, e);
-            }
-        }
+        eachMod(m -> handlerOf(m).load(m, adapters));
         state = State.Loaded;
     }
 

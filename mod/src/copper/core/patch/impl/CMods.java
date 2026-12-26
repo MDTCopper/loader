@@ -43,7 +43,7 @@ public abstract class CMods {
         Loader.mods.load();
         Seq<LoadedCopperMod> loadedMods = new Seq<>();
         Loader.mods.eachMod(mod -> {
-            if (!(mod instanceof MindustryMod)) {
+            if (!mod.isVanilla()) {
                 LoadedCopperMod loaded = LoadedCopperMod.build(mod);
                 metas.put(loaded.main.getClass(), loaded.meta);
                 loadedMods.add(loaded);
@@ -118,7 +118,7 @@ public abstract class CMods {
     @WrapOperation(method = "loadMod(Larc/files/Fi;ZZ)Lmindustry/mod/Mods$LoadedMod;", at = @At(value = "INVOKE", target = "Lmindustry/core/Platform;loadJar(Larc/files/Fi;Ljava/lang/ClassLoader;)Ljava/lang/ClassLoader;"))
     private ClassLoader cLoadMdtModJar(Platform platform, Fi jar, ClassLoader loader, Operation<ClassLoader> original) {
         copper.loader.mod.Mod mod = Loader.mods.getModByFile(jar.file());
-        if (mod instanceof MindustryMod && !mod.main.isEmpty())
+        if (mod != null && mod.isVanilla() && !mod.main.isEmpty())
             return mod.container.getClassLoader();
         return original.call(platform, jar, loader);
     }

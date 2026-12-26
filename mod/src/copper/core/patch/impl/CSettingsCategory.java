@@ -24,7 +24,7 @@ public abstract class CSettingsCategory implements CopperSettingsCategory {
         // stackwalk is added in android 14
         var mod = Loader.mods.getModByClassLoader(builder.getClass().getClassLoader());
         if (mod != null) {
-            modName = mod instanceof MindustryMod ?
+            modName = mod.isVanilla() ?
                     mod.id.substring("mindustry:".length()) :
                     "copper-" + mod.id.replace(':', '-');
         } else {
